@@ -23,6 +23,7 @@
     "html2canvas": "^1.4.1",
     "jose": "^6.2.2",
     "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.577.0",
     "mammoth": "^1.12.0",
     "next": "16.4.6",

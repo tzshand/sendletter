@@ -34,13 +34,13 @@ export function fulfilmentHtml(opts: {
   stagedPath?: string;
   /** Names of the print PDFs built for this order (empty for a .docx/HTML order). */
   printFiles: string[];
-  /** Files that were attached to the email (the rest must be fetched). */
-  attached: string[];
+  /** Links to the order's files (print PDFs, the letter, the customer's original). */
+  files: { label: string; url: string }[];
   note?: string;
   /** Signed links that mark the order printed or mailed (see lib/fulfil-links.ts). */
   links?: { printed: string; mailed: string };
 }): string {
-  const { q, from, to, stagedPath, printFiles, attached, note, links } = opts;
+  const { q, from, to, stagedPath, printFiles, files, note, links } = opts;
   const flat = q.size !== "standard";
 
   const mailingRows = q.mailings
@@ -72,11 +72,9 @@ export function fulfilmentHtml(opts: {
 <table style="width:100%;font-size:13px;border-collapse:collapse;">${mailingRows}</table>
 ${addressHelp}
 ${note ? `<p style="margin:10px 0 0;font-size:12px;color:#b3261e;">${eh(note)}</p>` : ""}
-<p style="margin:10px 0 0;font-size:11px;color:#888;">${
-    printFiles.length
-      ? `Print-ready PDF${printFiles.length > 1 ? "s" : ""}: ${attached.length ? "attached" : "not attached (too large)"}${stagedPath ? `; also in the files store: <span style="font-family:monospace;">canner files ls ${eh(stagedPath)}</span>` : ""}`
-      : "No print-ready PDF for this order (a .docx or HTML letter): print the attached original."
-  }</p>
+<div style="margin:12px 0 0;font-size:13px;"><strong>Files</strong>
+${files.length ? files.map((f) => `<div style="margin-top:4px;"><a href="${eh(f.url)}" style="color:#F0513C;">${eh(f.label)}</a></div>`).join("") : '<div style="margin-top:4px;color:#b3261e;">No files were saved for this order.</div>'}
+${stagedPath ? `<div style="margin-top:6px;font-size:11px;color:#888;">Also in the files store: <span style="font-family:monospace;">canner files ls ${eh(stagedPath)}</span></div>` : ""}</div>
 ${links ? `<p style="margin:14px 0 0;font-size:12px;">When done: <a href="${eh(links.printed)}" style="color:#F0513C;">mark printed</a> &middot; <a href="${eh(links.mailed)}" style="color:#F0513C;">mark mailed</a> <span style="color:#888;">(each opens a confirmation page)</span></p>` : ""}
 </div>
 <div style="margin:12px 0;">${quoteTableHtml(q)}</div>`;
