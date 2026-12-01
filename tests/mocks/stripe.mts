@@ -11,8 +11,11 @@ export const failNext = (msg = "Your card was declined.") => { failure = msg; };
 export const customers: Record<string, { default?: string | null; cards: string[]; deleted?: boolean; state?: string | null; country?: string }> = {};
 export const setCustomer = (id: string, c: { default?: string | null; cards?: string[]; deleted?: boolean; state?: string | null; country?: string }) => { customers[id] = { default: c.default ?? null, cards: c.cards ?? [], deleted: c.deleted, state: c.state, country: c.country }; };
 let lastCustomer = "";
+/** Checkout sessions a test wants retrieve() to return, by id. */
+export const sessions: Record<string, Record<string, unknown>> = {};
 export function getStripe() {
   return {
+    checkout: { sessions: { retrieve: async (id: string) => { if (!sessions[id]) throw new Error(`No such checkout.session: ${id}`); return sessions[id]; } } },
     customers: {
       retrieve: async (id: string) => {
         lastCustomer = id;

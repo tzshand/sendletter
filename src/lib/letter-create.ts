@@ -16,6 +16,8 @@ import { putDraftFile } from "@/lib/draft-store";
 import { buildPrintFiles, countPdfPages } from "@/lib/print-pdf";
 import { AddressError, fromLines as fromLinesOf, toLines as toLinesOf, parseFrom } from "@/lib/address";
 import { fulfilmentHtml } from "@/lib/fulfilment";
+import { sendChecked } from "@/lib/mail";
+import { fileUrl } from "@/lib/file-links";
 import { generateLetterPdf } from "@/lib/generatePdf";
 
 const INTERNAL_EMAIL = "colinh.shand@gmail.com";
@@ -196,8 +198,6 @@ const MAX_BASE64_FILE = Math.ceil((MAX_FILE_BYTES * 4) / 3);
 const MAX_HTML_SIZE = 500_000; // 500 KB
 const MAX_BODY_SIZE = 50_000; // 50 KB of text
 const ALLOWED_FONTS = ["Times New Roman", "Georgia", "Arial", "Helvetica", "Courier New", "Verdana"];
-// Largest set of print PDFs we will attach to the fulfilment email (base64 bytes).
-const MAX_EMAIL_ATTACH = 8_000_000;
 
 /**
  * "formatted" HTML can't be laid out on the server, so its page count is an
@@ -598,16 +598,28 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
     // Best effort: the order is already recorded and billed, so a failure here
     // is logged and the email still goes out with whatever we have.
     const printFiles: { name: string; bytes: Uint8Array }[] = [];
+    const stored: { name: string; label: string }[] = [];
     try {
       if (!livemode) {
         // Test letter: validated and priced, never printed.
       } else if (letterPdf) {
         printFiles.push(...(await buildPrintFiles({ letterPdf, size, mailings: q.mailings, from: fromL, to: toL })));
         await putDraftFile(order.id, "letter.pdf", letterPdf, "application/pdf");
-        for (const f of printFiles) await putDraftFile(order.id, f.name, Buffer.from(f.bytes), "application/pdf");
+        stored.push({ name: "letter.pdf", label: "Letter PDF (as submitted, no address page)" });
+        for (const f of printFiles) {
+          await putDraftFile(order.id, f.name, Buffer.from(f.bytes), "application/pdf");
+          stored.push({ name: f.name, label: `Print-ready PDF: ${f.name}` });
+        }
+      }
+      if (livemode && letterHtml && mode === "formatted") {
+        // No PDF can be made from this on the server, so the HTML is the letter.
+        await putDraftFile(order.id, "letter.html", Buffer.from(letterHtml), "text/html");
+        stored.push({ name: "letter.html", label: "Letter HTML (print it from a browser)" });
       }
       if (livemode && originalDocx) {
-        await putDraftFile(order.id, `original-${safeFileName(originalFileName, "letter.docx")}`, originalDocx, "application/octet-stream");
+        const origName = `original-${safeFileName(originalFileName, "letter.docx")}`;
+        await putDraftFile(order.id, origName, originalDocx, "application/octet-stream");
+        stored.push({ name: origName, label: `Customer's original: ${origName.replace(/^original-/, "")}` });
       }
       if (livemode && (printFiles.length || originalDocx)) {
         await db.from("sendletter_orders").update({ print_files: `drafts/${order.id}/` }).eq("id", order.id);
@@ -621,29 +633,9 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
       const resendKey = process.env.RESEND_API_KEY;
       if (livemode && resendKey) {
         const resend = new Resend(resendKey);
-        const attachments: { filename: string; content: string }[] = [];
-        let attachedBytes = 0;
-        const attachedNames: string[] = [];
-
-        for (const f of printFiles) {
-          const b64 = Buffer.from(f.bytes).toString("base64");
-          if (attachedBytes + b64.length > MAX_EMAIL_ATTACH) {
-            console.warn(`API send: print PDFs for order ${order.id} are over the email size cap; not attached (staged: drafts/${order.id}/)`);
-            break;
-          }
-          attachedBytes += b64.length;
-          attachments.push({ filename: f.name, content: b64 });
-          attachedNames.push(f.name);
-        }
-        if (originalDocx && originalDocx.length * 1.34 < MAX_EMAIL_ATTACH) {
-          attachments.push({ filename: originalFileName || "letter.docx", content: originalDocx.toString("base64") });
-        }
-        if (letterHtml && mode === "formatted") {
-          attachments.push({ filename: "letter.html", content: Buffer.from(letterHtml).toString("base64") });
-        }
-
+        const files = stored.map((f) => ({ label: f.label, url: fileUrl(ORIGIN, order.id, f.name) }));
         const eh = escapeHtml;
-        await resend.emails.send({
+        const msg = {
           from: "sendletter <noreply@sendletter.app>",
           to: INTERNAL_EMAIL,
           subject: `API Order: ${toAddr.name} in ${toAddr.city}, ${toAddr.province} — $${(amountCents / 100).toFixed(2)}`.replace(/[\r\n]+/g, " "),
@@ -657,13 +649,18 @@ ${fulfilmentHtml({
   q,
   from: fromL,
   to: toL,
-  stagedPath: printFiles.length || originalDocx ? `drafts/${order.id}/` : undefined,
+  stagedPath: stored.length ? `drafts/${order.id}/` : undefined,
   printFiles: printFiles.map((f) => f.name),
-  attached: attachedNames,
+  files,
   links: { printed: fulfilUrl(ORIGIN, order.id, "printed"), mailed: fulfilUrl(ORIGIN, order.id, "mailed") },
 })}`,
-          attachments: attachments.length > 0 ? attachments : undefined,
-        });
+        };
+        try {
+          await sendChecked(resend, msg);
+        } catch (e) {
+          console.error("API send: owner email failed, retrying:", e instanceof Error ? e.message : e);
+          await sendChecked(resend, msg);
+        }
       }
     } catch (e) {
       console.error("Internal email failed (non-blocking):", e);

@@ -225,7 +225,7 @@ export const LETTER_CSS = `
 .letter-doc blockquote { margin: 0 0 var(--p-gap, 0.3em) 1.5em; }
 .letter-doc table { border-collapse: collapse; margin: 0 0 var(--p-gap, 0.3em); }
 .letter-doc td, .letter-doc th { border: 1px solid #000; padding: 2px 5px; vertical-align: top; }
-.letter-doc img { max-width: 100%; height: auto; }
+.letter-doc img { display: inline-block; vertical-align: bottom; max-width: 100%; height: auto; }
 `;
 
 /** Make the letter stylesheet available to the page (and so to html2canvas's clone of it). */
@@ -263,6 +263,18 @@ const SAFE_COLOURS_CSS =
 const PROBE_FIX_CSS = "html,body{line-height:normal !important} img{display:inline !important}";
 
 type H2C = typeof import("html2canvas").default;
+/**
+ * Puts a rendered page in the PDF. Text pages stay lossless PNG (small); a page
+ * with photos would be 1-2 MB as PNG, which adds up to an upload and an email
+ * that are too big, so those go in as high-quality JPEG (a quarter the size).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function addPageImage(doc: { addImage: (...a: any[]) => unknown }, canvas: HTMLCanvasElement, w: number, h: number) {
+  const png = canvas.toDataURL("image/png");
+  if (png.length <= 600_000) return doc.addImage(png, "PNG", 0, 0, w, h);
+  doc.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, w, h);
+}
+
 async function capture(html2canvas: H2C, el: HTMLElement, opts: { width: number; height: number; scale: number }) {
   const probeFix = document.createElement("style");
   probeFix.setAttribute("data-h2c-probe-fix", "");
@@ -288,7 +300,7 @@ async function capture(html2canvas: H2C, el: HTMLElement, opts: { width: number;
 function fontCss(settings: Settings): string {
   return `
     font-family: "${settings.fontFamily}", serif;
-    font-size: ${settings.fontSize}pt;
+    font-size: ${settings.fontSize}px; /* the page is a 612px frame: 1px is 1pt */
     line-height: 1.5; color: #000;
   `;
 }
@@ -335,8 +347,14 @@ function collectSegments(root: HTMLElement): Seg[] {
   const segs: Seg[] = [];
   for (const r of raw) {
     const last = segs[segs.length - 1];
-    if (last && r.top < last.bottom - 1) last.bottom = Math.max(last.bottom, r.bottom); // same visual line
-    else segs.push({ top: r.top, bottom: r.bottom, force: false });
+    // Same visual line when the boxes mostly overlap. (Not "any overlap": with single
+    // line spacing a line's box is taller than its pitch, so neighbouring lines
+    // overlap a little, and merging them would swallow the whole letter into one line.)
+    const overlap = last ? Math.min(last.bottom, r.bottom) - Math.max(last.top, r.top) : 0;
+    if (last && overlap > 0.5 * Math.min(last.bottom - last.top, r.bottom - r.top)) {
+      last.top = Math.min(last.top, r.top);
+      last.bottom = Math.max(last.bottom, r.bottom);
+    } else segs.push({ top: r.top, bottom: r.bottom, force: false });
   }
   // A hard page break (<div data-page-break>) starts the next line on a new page.
   root.querySelectorAll("[data-page-break]").forEach((el) => {
@@ -368,16 +386,21 @@ export function layoutHtml(html: string, settings: Settings, letterSize: LetterS
   try {
     const segs = collectSegments(el);
     // Half-leading: the gap above and below the glyphs inside a line box.
-    const fontPx = settings.fontSize * (96 / 72);
+    const fontPx = settings.fontSize;
     const pad = Math.max(0, (fontPx * 1.5 - fontPx * 1.15) / 2);
+
+    // Pages are cut halfway between two lines (whatever the spacing: the boxes may
+    // leave a gap or overlap a little), so no line loses its top or its tails.
+    const startBefore = (i: number) => (i > 0 ? (segs[i - 1].bottom + segs[i].top) / 2 : Math.max(0, segs[i].top - pad));
+    const endAfter = (j: number) => (j + 1 < segs.length ? (segs[j].bottom + segs[j + 1].top) / 2 : segs[j].bottom + pad);
 
     const ranges: PageRange[] = [];
     for (let i = 0; i < segs.length; ) {
-      const start = Math.max(0, segs[i].top - pad);
+      const start = startBefore(i);
       let j = i;
-      while (j + 1 < segs.length && !segs[j + 1].force && segs[j + 1].bottom + pad - start <= contentH) j++;
+      while (j + 1 < segs.length && !segs[j + 1].force && endAfter(j + 1) - start <= contentH) j++;
       // A single line taller than a page (a big image) is clipped to the page.
-      ranges.push({ start, end: Math.min(segs[j].bottom + pad, start + contentH) });
+      ranges.push({ start, end: Math.min(endAfter(j), start + contentH) });
       i = j + 1;
     }
     const fits = ranges.length <= 1;
@@ -436,7 +459,7 @@ async function generateCustomLetterPdf(
     // 3x for print quality (~216 DPI)
     const canvas = await capture(html2canvas, container, { width: PAGE_W, height: pageH, scale: 3 });
     document.body.removeChild(container);
-    doc.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, pdfW, pdfH);
+    addPageImage(doc, canvas, pdfW, pdfH);
     return { base64: doc.output("datauristring").split(",")[1], pageCount: 1 };
   }
 
@@ -475,7 +498,7 @@ async function generateCustomLetterPdf(
 
     const canvas = await capture(html2canvas, wrapper, { width: PAGE_W, height: pageH, scale });
     document.body.removeChild(wrapper);
-    doc.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, pdfW, pdfH);
+    addPageImage(doc, canvas, pdfW, pdfH);
   }
 
   return { base64: doc.output("datauristring").split(",")[1], pageCount: layout.pages };

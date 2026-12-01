@@ -6,6 +6,14 @@ import { Upload, FileText, Loader2, X } from "lucide-react";
 import mammoth from "mammoth";
 import { MAX_PAGES, RASTER_MAX_PAGES, MAX_FILE_BYTES } from "@/lib/pricing";
 import { measureHtmlPages } from "@/lib/generatePdf";
+import { applyImageSizes, applyParagraphFormats, readDocxMeta, styleLikeDocument } from "@/lib/docx-meta";
+
+/** Word's hard page breaks (kept by the converter as <hr class="docx-pb">) become the editor's page break. */
+function pageBreaks(html: string): string {
+  return html
+    .replace(/<p\b[^>]*>\s*<hr class="docx-pb"\s*\/?>\s*<\/p>/g, "<div data-page-break></div>")
+    .replace(/<hr class="docx-pb"\s*\/?>/g, "<div data-page-break></div>");
+}
 
 /** Pages a converted .docx will print as (same engine as the preview and the PDF). */
 function measurePages(html: string): number {
@@ -72,7 +80,7 @@ export function FileUpload({
         ) {
           const arrayBuffer = await file.arrayBuffer();
           // Keep blank paragraphs: in Word they are the spacing between sections.
-          const result = await mammoth.convertToHtml({ arrayBuffer }, { ignoreEmptyParagraphs: false });
+          const result = await mammoth.convertToHtml({ arrayBuffer }, { ignoreEmptyParagraphs: false, styleMap: ["br[type='page'] => hr.docx-pb"] });
           if (result.value.length === 0) {
             setError("The document appears to be empty.");
             setLoading(false);
@@ -85,7 +93,28 @@ export function FileUpload({
               }
               onOriginalFile({ base64: btoa(binary), name: file.name, type: file.type });
             }
-            const raw = measurePages(result.value);
+            // What the converter drops, put back from the file itself: each picture's size,
+            // each paragraph's alignment and indents, the document's own type and spacing,
+            // and Word's hard page breaks. Word's saved page count is a cross-check.
+            let html = result.value;
+            let wordPages: number | undefined;
+            try {
+              const meta = await readDocxMeta(arrayBuffer);
+              html = applyParagraphFormats(html, meta.paras);
+              html = applyImageSizes(html, meta.images, 612 - (meta.marginL ?? 72) - (meta.marginR ?? 72));
+              html = styleLikeDocument(pageBreaks(html), meta);
+              wordPages = meta.pages;
+            } catch {
+              html = pageBreaks(html); // a document we can't inspect is laid out in the app's own type
+            }
+            const raw = measurePages(html);
+            if (wordPages && raw > wordPages + Math.max(1, Math.ceil(wordPages * 0.25))) {
+              setWarning(
+                language === "fr"
+                  ? `Word compte ${wordPages} page${wordPages > 1 ? "s" : ""} pour ce document, mais notre mise en page en compte ${raw}. Vérifiez l'aperçu; vous pouvez aussi l'enregistrer en PDF.`
+                  : `Word counts ${wordPages} page${wordPages > 1 ? "s" : ""} for this document but our layout makes it ${raw}. Check the preview, or save it as a PDF from Word to be sure.`,
+              );
+            }
             if (raw > RASTER_MAX_PAGES) {
               // Word documents are laid out in the browser, which caps them below PDFs.
               onOriginalFile?.(null);
@@ -97,7 +126,7 @@ export function FileUpload({
               setLoading(false);
               return;
             }
-            onContent(result.value, file.name);
+            onContent(html, file.name);
             if (onPageCount) onPageCount(raw);
             setLoading(false);
           }
@@ -128,6 +157,7 @@ export function FileUpload({
 
   if (fileName) {
     return (
+      <div>
       <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl border border-gray-200">
         <div className="w-10 h-10 rounded-lg bg-white border border-gray-200 flex items-center justify-center shrink-0">
           <FileText className="w-5 h-5 text-gray-500" />
@@ -137,11 +167,16 @@ export function FileUpload({
           <p className="text-xs text-gray-400">{language === "fr" ? "Prêt à envoyer" : "Ready to send"}</p>
         </div>
         <button
-          onClick={() => onContent("", "")}
+          onClick={() => {
+            setWarning("");
+            onContent("", "");
+          }}
           className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 transition-colors shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
+      </div>
+      {warning && <p className="mt-2 text-xs text-amber-600">{warning}</p>}
       </div>
     );
   }

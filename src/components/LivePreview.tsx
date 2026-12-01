@@ -309,7 +309,7 @@ function LetterPageContent({
     height: pageH,
     padding: 72,
     fontFamily: `"${settings.fontFamily}", serif`,
-    fontSize: `${settings.fontSize}pt`,
+    fontSize: `${settings.fontSize}px`,
     lineHeight: 1.5,
     color: "#000",
     background: "#fff",
@@ -536,7 +536,7 @@ function PaginatedHtmlPreview({
   const { pageH, ranges } = layout;
   const font = {
     fontFamily: `"${settings.fontFamily}", serif`,
-    fontSize: `${settings.fontSize}pt`,
+    fontSize: `${settings.fontSize}px`,
     lineHeight: 1.5,
     color: "#000",
     ["--p-gap" as string]: PARAGRAPH_GAP[source],

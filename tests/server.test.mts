@@ -10,10 +10,12 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 process.env.DATABASE_URL = "postgres://test";
 process.env.RESEND_API_KEY = "re_test";
 process.env.CRON_SECRET = "s3cret-s3cret-s3cret";
-delete process.env.CANNER_FILES_TOKEN; // staging is best-effort; these tests don't touch the real store
+process.env.CANNER_FILES_TOKEN = "cnr_test"; // staged files go to an in-memory store (tests/mocks/files-store.mts)
 
 const pg = await import("./mocks/pg.mts");
 const resend = await import("./mocks/resend.mts");
+const filesStore = await import("./mocks/files-store.mts");
+filesStore.install();
 const stripeMock = await import("./mocks/stripe.mts");
 const nextMock = await import("./mocks/next-server.mts");
 const testLetters = await import("../src/lib/test-letters.ts");
@@ -84,6 +86,7 @@ const daysAgo = (d: number) => new Date(Date.now() - d * 86400_000).toISOString(
 
 /** An account with a card, a live key and a test key. `firstOrder:false` gives it an earlier letter so nothing is charged up front. */
 function setup({ firstOrder = false }: { firstOrder?: boolean } = {}) {
+  process.env.CANNER_FILES_TOKEN = "cnr_test";
   pg.seed("sendletter_accounts", [{ id: ACCT, email: "dev@example.com", has_payment_method: true, stripe_customer_id: "cus_1" }]);
   pg.seed("sendletter_api_keys", [
     { id: "key-live", account_id: ACCT, key_hash: hashApiKey(LIVE), key_prefix: "sl_live_aaaaaaaa...", livemode: true },
@@ -101,7 +104,7 @@ test.beforeEach(() => {
   resend.clear();
   stripeMock.clear();
   resetRateLimits();
-  globalThis.fetch = (() => { throw new Error("unexpected network call"); }) as typeof fetch;
+  filesStore.install(true); // the files store works; any other network call is a bug
   wh.__setLookup(async () => [{ address: "93.184.216.34" }]);
 });
 
@@ -132,7 +135,7 @@ test("send: a one-page draft is priced by the shared quote and recorded in full"
   assert.equal(col(usageInsert(), "mailings"), 1);
 });
 
-test("send: the fulfilment email attaches the print-ready PDF, says how many stamps, and carries the status links", async () => {
+test("send: the fulfilment email links the print-ready PDF, says how many stamps, and carries the status links", async () => {
   setup();
   await send.POST(post(draft()));
   assert.equal(resend.sent.length, 1);
@@ -141,9 +144,11 @@ test("send: the fulfilment email attaches the print-ready PDF, says how many sta
   assert.match(mail.html, /1 &times; \$1\.24 stamp/);
   assert.match(mail.html, /api\/fulfil\?o=[^"]+&amp;a=printed/);
   assert.match(mail.html, /api\/fulfil\?o=[^"]+&amp;a=mailed/);
-  const att = mail.attachments?.find((a) => a.filename === "print.pdf");
-  assert.ok(att, "print.pdf attached");
-  const doc = await PDFDocument.load(Buffer.from(att!.content, "base64"));
+  assert.equal(mail.attachments, undefined, "files are linked, not attached");
+  assert.match(mail.html, /href="[^"]*\/api\/files\/[^"]+\/print\.pdf\?e=\d+&amp;s=[0-9a-f]{64}"/);
+  const pdf = filesStore.find("/print.pdf");
+  assert.ok(pdf, "print.pdf is in the files store");
+  const doc = await PDFDocument.load(pdf!);
   assert.equal(doc.getPageCount(), 2); // address page + the letter
 });
 
@@ -229,8 +234,7 @@ test("send: a free-text date in a draft is printed as written, not 'Invalid Date
   setup();
   const res = await send.POST(post(draft({ letter: { body: "Hi.", date: "March 5, 2026" } })));
   assert.equal(res.status, 200);
-  const att = resend.sent[0].attachments?.find((a) => a.filename === "print.pdf");
-  const text = pdfText(Buffer.from(att!.content, "base64"));
+  const text = pdfText(filesStore.find("/print.pdf")!);
   assert.ok(text.includes("March 5, 2026"), "the date is printed as written");
   assert.equal(text.includes("Invalid Date"), false);
 });
@@ -613,6 +617,8 @@ test("webhooks: endpoints must be public https; the secret is shown once", async
 
 test("webhooks: a letter's events are delivered signed, only to endpoints that want them, and test endpoints get test letters", async () => {
   setup();
+  delete process.env.CANNER_FILES_TOKEN; // these tests count every fetch: no staging
+
   const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
   globalThis.fetch = (async (url: URL, init: RequestInit) => { calls.push({ url: String(url), headers: init.headers as Record<string, string>, body: String(init.body) }); return new Response("ok", { status: 200 }); }) as typeof fetch;
 
@@ -641,6 +647,8 @@ test("webhooks: a letter's events are delivered signed, only to endpoints that w
 
 test("webhooks: a failing endpoint is retried with backoff, then succeeds; seven failures give up", async () => {
   setup();
+  delete process.env.CANNER_FILES_TOKEN; // these tests count every fetch: no staging
+
   let status = 500;
   let n = 0;
   globalThis.fetch = (async () => { n++; return new Response("", { status }); }) as typeof fetch;
@@ -753,8 +761,11 @@ test("db: the comparison filters and delete build the right SQL", async () => {
 
 test("purge: rejects a wrong secret, and survives the files store being unreachable", async () => {
   assert.equal((await purge.POST(new Request("http://x", { method: "POST", headers: { "x-cron-key": "nope-nope-nope-nope-n" } }))).status, 401);
+  const token = process.env.CANNER_FILES_TOKEN;
+  delete process.env.CANNER_FILES_TOKEN;
   const res = await purge.POST(new Request("http://x", { method: "POST", headers: { "x-cron-key": process.env.CRON_SECRET! } }));
-  assert.equal(res.status, 500); // no CANNER_FILES_TOKEN here: reported, not a crash
+  process.env.CANNER_FILES_TOKEN = token;
+  assert.equal(res.status, 500); // no CANNER_FILES_TOKEN: reported, not a crash
 });
 
 test("purge: expired idempotency keys are removed, fresh ones kept", async () => {
