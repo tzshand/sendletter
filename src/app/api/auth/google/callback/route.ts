@@ -2,35 +2,37 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
 import { createSession } from "@/lib/auth";
+import { siteOrigin } from "@/lib/site-origin";
 
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
+  const origin = siteOrigin(req);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const error = url.searchParams.get("error");
 
   // User denied access or other error
   if (error) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.redirect(new URL("/login", origin));
   }
 
   if (!code || !state) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.redirect(new URL("/login", origin));
   }
 
   // Verify CSRF state
   const storedState = req.cookies.get("google_oauth_state")?.value;
   if (!storedState || storedState !== state) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.redirect(new URL("/login", origin));
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.redirect(new URL("/login", origin));
   }
 
-  const redirectUri = `${url.origin}/api/auth/google/callback`;
+  const redirectUri = `${origin}/api/auth/google/callback`;
 
   try {
     // Exchange authorization code for tokens
@@ -48,7 +50,7 @@ export async function GET(req: NextRequest) {
 
     if (!tokenRes.ok) {
       console.error("Google token exchange failed:", await tokenRes.text());
-      return NextResponse.redirect(new URL("/login?error=google_failed", req.url));
+      return NextResponse.redirect(new URL("/login?error=google_failed", origin));
     }
 
     const tokens = await tokenRes.json();
@@ -60,13 +62,13 @@ export async function GET(req: NextRequest) {
 
     if (!userRes.ok) {
       console.error("Google userinfo failed:", await userRes.text());
-      return NextResponse.redirect(new URL("/login?error=google_failed", req.url));
+      return NextResponse.redirect(new URL("/login?error=google_failed", origin));
     }
 
     const googleUser: { id: string; email: string; name?: string } = await userRes.json();
 
     if (!googleUser.email) {
-      return NextResponse.redirect(new URL("/login?error=google_no_email", req.url));
+      return NextResponse.redirect(new URL("/login?error=google_no_email", origin));
     }
 
     const normalizedEmail = googleUser.email.toLowerCase().trim();
@@ -112,7 +114,7 @@ export async function GET(req: NextRequest) {
 
         if (dbError || !newAccount) {
           console.error("Google account creation failed:", dbError);
-          return NextResponse.redirect(new URL("/login?error=account_failed", req.url));
+          return NextResponse.redirect(new URL("/login?error=account_failed", origin));
         }
 
         account = newAccount;
@@ -122,12 +124,12 @@ export async function GET(req: NextRequest) {
     // Create session and redirect
     await createSession(account.id, account.email);
 
-    const response = NextResponse.redirect(new URL("/profile", req.url));
+    const response = NextResponse.redirect(new URL("/profile", origin));
     // Clear the state cookie
     response.cookies.delete("google_oauth_state");
     return response;
   } catch (err) {
     console.error("Google OAuth error:", err);
-    return NextResponse.redirect(new URL("/login?error=google_failed", req.url));
+    return NextResponse.redirect(new URL("/login?error=google_failed", origin));
   }
 }
