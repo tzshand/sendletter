@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { siteOrigin } from "@/lib/site-origin";
 
 export async function GET(req: Request) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -6,9 +7,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Google OAuth not configured" }, { status: 500 });
   }
 
-  // Derive callback URL from the request origin
-  const url = new URL(req.url);
-  const redirectUri = `${url.origin}/api/auth/google/callback`;
+  // Derive callback URL from the address the visitor used
+  const redirectUri = `${siteOrigin(req)}/api/auth/google/callback`;
 
   // Generate CSRF state token
   const state = crypto.randomUUID();
