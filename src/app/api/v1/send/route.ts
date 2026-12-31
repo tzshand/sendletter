@@ -3,18 +3,23 @@ import { checkRate, rateHeaders } from "@/lib/rate-limit";
 import { validIdempotencyKey } from "@/lib/idempotency";
 import { DbConnectionError } from "@/lib/db";
 import { createWithIdempotency, errJson } from "@/lib/letter-create";
-import { readJsonObject } from "@/lib/api-route";
+import { readJsonObject, reserveBody } from "@/lib/api-route";
 
 // POST /api/v1/letters (alias: /api/v1/send). The work is in lib/letter-create.ts,
 // which the batch endpoint shares.
 export async function POST(req: Request) {
   let rateHdrs: Record<string, string> = {};
+  let release: () => void = () => undefined;
   try {
     const caller = await validateApiKey(req);
 
     const rate = checkRate(caller.keyId);
     rateHdrs = rateHeaders(rate);
     if (!rate.ok) return errJson(429, "Too many requests. Slow down and retry after the delay in Retry-After.", "rate_limited", {}, rateHdrs);
+
+    const slot = reserveBody(req, rateHdrs);
+    if (!slot.ok) return slot.res;
+    release = slot.release;
 
     const parsed = await readJsonObject(req, rateHdrs);
     if (!parsed.ok) return parsed.res;
@@ -39,5 +44,7 @@ export async function POST(req: Request) {
     }
     console.error("API send error:", error);
     return errJson(500, "Internal server error", "internal_error", {}, rateHdrs);
+  } finally {
+    release();
   }
 }

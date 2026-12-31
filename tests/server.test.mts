@@ -1173,3 +1173,42 @@ test("billing address: input is cleaned and validated", async () => {
   assert.ok(cleanBillingAddress({ state: "Texas", country: "US" }).ok, "non-Canadian provinces are free text");
   assert.deepEqual(addressLines({ name: "A", line1: "1 St", line2: "", city: "Ottawa", state: "ON", postal_code: "K1A 0B1", country: "CA" }), ["A", "1 St", "Ottawa ON  K1A 0B1"]);
 });
+
+test("size: a request over the body cap is refused with 413 before it is read, and one that lies about its length is cut off", async () => {
+  setup();
+  const { MAX_REQUEST_BYTES } = await import("../src/lib/api-route.ts");
+  const declared = new Request("http://x/api/v1/letters", { method: "POST", headers: { authorization: `Bearer ${LIVE}`, "content-type": "application/json", "content-length": String(MAX_REQUEST_BYTES + 1) }, body: "{}" });
+  const r1 = await send.POST(declared);
+  assert.equal(r1.status, 413);
+  assert.equal((await r1.json()).code, "payload_too_large");
+  // no (or a false) Content-Length: the bytes are counted as they arrive
+  const big = JSON.stringify({ pad: "x".repeat(MAX_REQUEST_BYTES + 10) });
+  const r2 = await send.POST(new Request("http://x/api/v1/letters", { method: "POST", headers: { authorization: `Bearer ${LIVE}`, "content-type": "application/json" }, body: big }));
+  assert.equal(r2.status, 413);
+  assert.equal(pg.rows("sendletter_orders").filter((o) => o.to_name === "Recipient").length, 0);
+  // a body under the cap still goes through
+  assert.equal((await send.POST(post(draft()))).status, 200);
+});
+
+test("size: requests in flight share a memory budget; past it a new one is told to retry (503), and the budget is given back", async () => {
+  setup();
+  const { withApi, BODY_BUDGET_BYTES } = await import("../src/lib/api-route.ts");
+  const mk = (len: number) => new Request("http://x/api/v1/letters", { method: "POST", headers: { authorization: `Bearer ${LIVE}`, "content-length": String(len) }, body: "{}" });
+  const half = 50 * 1024 * 1024; // two of these fit the budget, a third does not
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const slow = () => withApi(mk(half), async () => { await gate; return new Response("ok"); });
+  const a = slow();
+  await new Promise((r) => setTimeout(r, 20));
+  const b2 = withApi(mk(half), async () => { await gate; return new Response("ok"); }); // two fit
+  await new Promise((r) => setTimeout(r, 20));
+  const b = await withApi(mk(half), async () => new Response("ok")); // a third would be over the budget
+  assert.equal(b.status, 503);
+  assert.equal((await b.json()).code, "server_busy");
+  assert.equal(b.headers.get("retry-after"), "5");
+  release();
+  assert.equal((await a).status, 200);
+  assert.equal((await b2).status, 200);
+  const c = await withApi(mk(half), async () => new Response("ok"));
+  assert.equal(c.status, 200, "the budget was released");
+});
