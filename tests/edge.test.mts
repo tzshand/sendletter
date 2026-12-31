@@ -566,3 +566,15 @@ test("db: array values bound for jsonb columns go out as JSON text, not a Postgr
   assert.equal(toParam("x"), "x");
   assert.equal(toParam(null), null);
 });
+
+test("credit: a batch is given an allowance only when it is over the limit and within the $1,000 ceiling", async () => {
+  const { batchAllowanceCents } = await import("../src/lib/credit.ts");
+  assert.equal(batchAllowanceCents(5000, 0, 4000), 0, "fits under the limit: nothing special");
+  assert.equal(batchAllowanceCents(5000, 1000, 4000), 0, "exactly at the limit still fits");
+  assert.equal(batchAllowanceCents(5000, 0, 56000), 56000, "$560 batch on a $50 limit: one lump");
+  assert.equal(batchAllowanceCents(5000, 20000, 60000), 80000, "what is already owed counts");
+  assert.equal(batchAllowanceCents(5000, 0, 100000), 100000, "up to the ceiling");
+  assert.equal(batchAllowanceCents(5000, 0, 100001), 0, "past the ceiling: no lump");
+  assert.equal(batchAllowanceCents(300000, 0, 250000), 0, "a limit the operator raised above the ceiling already covers it");
+  assert.equal(batchAllowanceCents(300000, 0, 350000), 0, "a batch past the operator's own, higher limit is charged in steps of it");
+});

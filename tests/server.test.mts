@@ -813,20 +813,52 @@ test("batch: a bad letter fails alone; the rest are still created, and a correct
   assert.deepEqual(fixed.results.map((r: { status: string }) => r.status), ["replayed", "created", "replayed"]);
 });
 
-test("batch: letters keep going past the credit limit by collecting from the card, and stop at the first failed charge", async () => {
+test("batch: a batch whose total is known is charged ONCE at its end, not in steps of the credit limit", async () => {
   setup();
-  pg.rows("sendletter_accounts")[0].credit_limit_cents = 500; // two letters fit, the third collects
-  const ok = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C"), item("D")], "collect"))).json();
-  assert.deepEqual(ok.results.map((r: { status: string }) => r.status), ["created", "created", "created", "created"]);
-  assert.ok(stripeMock.intents.length >= 1, "the third letter charged the first two");
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 500; // four letters (~$10) are well past it
+  const j = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C"), item("D")], "lump"))).json();
+  assert.deepEqual(j.results.map((r: { status: string }) => r.status), ["created", "created", "created", "created"]);
+  assert.equal(stripeMock.intents.length, 1, "one charge for the whole batch");
+  const total = pg.rows("sendletter_api_usage").reduce((s, u) => s + Number(u.amount_cents), 0);
+  assert.equal(stripeMock.intents[0].amount, total, "the card is charged exactly what the batch cost");
+  assert.equal(j.charge.status, "succeeded");
+  assert.equal(j.charge.amount_cents, total);
+  assert.equal(pg.rows("sendletter_invoices").filter((i) => i.kind === "threshold").length, 1);
+  assert.ok(pg.rows("sendletter_api_usage").every((u) => u.billed), "nothing left unbilled");
+  // a batch that fits under the limit is not charged at all
   pg.reset(); stripeMock.clear(); setup();
+  const small = await (await batchRoute.POST(bpost([item("A"), item("B")], "fits"))).json();
+  assert.equal(small.created, 2);
+  assert.equal(small.charge, undefined);
+  assert.equal(stripeMock.intents.length, 0);
+});
+
+test("batch: if the single charge fails the letters stay created, the operator is told, and the next letter is refused", async () => {
+  setup();
   pg.rows("sendletter_accounts")[0].credit_limit_cents = 500;
-  await send.POST(post(draft({}, "A1"))); await send.POST(post(draft({}, "A2")));
   stripeMock.failNext("Your card was declined.");
-  const j = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C")], "declined"))).json();
+  const j = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C"), item("D")], "lump-fail"))).json();
+  assert.equal(j.created, 4);
+  assert.equal(j.charge.status, "failed");
+  assert.match(j.charge.error, /declined/i);
+  assert.ok(resend.sent.some((m) => String((m as { subject?: string }).subject).startsWith("Batch charge FAILED")));
+  stripeMock.failNext("Your card was declined."); // the card is still bad
+  const next = await send.POST(post(draft({}, "After")));
+  assert.equal(next.status, 402, "no more letters until the card is fixed");
+  assert.equal((await next.json()).code, "payment_failed");
+});
+
+test("batch: a batch too big to extend credit for in one go falls back to the limit, charging in steps and stopping at a failed charge", async () => {
+  setup();
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 500;
+  // already owes nearly the $1,000 ceiling, so this batch cannot be given an allowance
+  pg.seed("sendletter_api_usage", [{ account_id: ACCT, api_key_id: "key-live", letter_mode: "draft", letter_size: "standard", amount_cents: 99_900, mailings: 1 }]);
+  stripeMock.failNext("Your card was declined.");
+  const j = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C")], "too-big"))).json();
   assert.deepEqual(j.results.map((r: { status: string }) => r.status), ["error", "error", "error"]);
   assert.equal(j.results[0].code, "payment_failed");
   assert.equal(j.results[2].code, "payment_failed", "the rest are refused without more work");
+  assert.equal(j.charge, undefined);
 });
 
 test("batch: needs an Idempotency-Key, a non-empty array, and at most 100 letters", async () => {

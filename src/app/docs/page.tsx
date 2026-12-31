@@ -577,7 +577,7 @@ function verify(secret, header, rawBody) {
 }`}</Pre>
         <ul className="text-sm text-gray-600 list-disc list-inside space-y-1 mt-2">
           <li>A letter that fails does not stop the others. Fix it and re-send the batch with the same key to create just that one.</li>
-          <li>If your card cannot be charged when you reach your credit limit, the rest of the batch is refused at once with <Code>payment_failed</Code>; fix the card and send the same batch again.</li>
+          <li>A batch that takes you past your credit limit is priced up front and charged <strong>once</strong>, when it finishes (up to $1,000 in one go), instead of in steps of your limit. The response has a <Code>charge</Code> object with the result. If that charge fails the letters are still created, and new letters are refused with <Code>payment_failed</Code> until the card is fixed.</li>
           <li>If a batch runs long (about 45 seconds) the remaining letters come back as <Code>not_processed</Code>. Re-send the same batch to create them.</li>
           <li>Only whole-request problems return a non-200 status: a bad key (<Code>401</Code>), no card on a live key (<Code>402</Code>), bad JSON, no Idempotency-Key or more than {MAX_BATCH} letters (<Code>400</Code>), the rate limit (<Code>429</Code>), or our database being unreachable (<Code>503</Code>).</li>
         </ul>

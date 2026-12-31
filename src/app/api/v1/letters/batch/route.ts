@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { withApi, apiError, readJsonObject } from "@/lib/api-route";
 import { validIdempotencyKey } from "@/lib/idempotency";
-import { createWithIdempotency, MAX_BATCH } from "@/lib/letter-create";
+import { createLetter, createWithIdempotency, MAX_BATCH } from "@/lib/letter-create";
+import { alertBatchChargeFailed, batchAllowanceCents, collectOutstanding, getCredit } from "@/lib/credit";
 
 // POST /api/v1/letters/batch
 //
@@ -47,6 +48,32 @@ export async function POST(req: Request) {
     }
 
     const started = Date.now();
+
+    // A batch's total is known up front. If it takes the account past its credit limit, price it
+    // exactly (nothing is created), let it run under that allowance, and charge the card ONCE at the
+    // end instead of in steps of the limit. Each later letter in a volume tier only gets cheaper, so
+    // pricing them in order is an upper bound. (Test keys are never billed.)
+    let allowance = 0;
+    if (caller.livemode) {
+      const credit = await getCredit(caller.accountId);
+      let offset = 0;
+      let total = 0;
+      for (const item of letters) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+        if (Date.now() - started > TIME_BUDGET_MS / 3) { total = Infinity; break; } // too slow to price ahead: fall back to the limit
+        try {
+          const r = await createLetter(caller, item as Record<string, unknown>, { quoteOnly: true, priorOffset: offset });
+          if (r.status !== 200) continue; // it will fail the same way for real, and be reported then
+          const j = await r.json();
+          total += Number(j.amount_cents) || 0;
+          offset += Number(j.mailings) || 1;
+        } catch (e) {
+          if (e instanceof Error && e.name === "DbConnectionError") throw e;
+        }
+      }
+      if (Number.isFinite(total)) allowance = batchAllowanceCents(credit.limitCents, credit.outstandingCents, total);
+    }
+
     const results: Result[] = [];
     for (let i = 0; i < letters.length; i++) {
       if (Date.now() - started > TIME_BUDGET_MS) {
@@ -60,7 +87,7 @@ export async function POST(req: Request) {
       }
       let res: Response;
       try {
-        res = await createWithIdempotency(caller, item as Record<string, unknown>, `${key}:${i}`);
+        res = await createWithIdempotency(caller, item as Record<string, unknown>, `${key}:${i}`, { allowanceCents: allowance });
       } catch (e) {
         // A dead database must not be reported as a bad letter: stop here and let the caller retry the batch.
         if (e instanceof Error && e.name === "DbConnectionError") throw e;
@@ -83,6 +110,18 @@ export async function POST(req: Request) {
       }
     }
 
+    // One charge for the whole batch (and anything owed before it).
+    let charge: { status: "succeeded" | "failed"; amount_cents?: number; invoice_id?: string; error?: string } | undefined;
+    if (allowance > 0) {
+      const c = await collectOutstanding(caller.accountId);
+      if (c.ok) charge = { status: "succeeded", amount_cents: c.totalCents, invoice_id: c.invoiceId };
+      else if (!c.skipped) {
+        const owed = (await getCredit(caller.accountId)).outstandingCents;
+        charge = { status: "failed", amount_cents: owed, error: c.error };
+        await alertBatchChargeFailed(caller.accountId, owed, c.error);
+      }
+    }
+
     return NextResponse.json({
       object: "batch",
       total: letters.length,
@@ -90,6 +129,7 @@ export async function POST(req: Request) {
       replayed: results.filter((r) => r.status === "replayed").length,
       failed: results.filter((r) => r.status === "error").length,
       not_processed: results.filter((r) => r.status === "not_processed").length,
+      ...(charge ? { charge } : {}),
       results,
     });
   });

@@ -220,8 +220,18 @@ function pageCountFrom(v: unknown): number | undefined {
   return Number.isInteger(n) && n >= 1 && n <= MAX_PAGES ? n : NaN;
 }
 
+/** Options a batch passes down: price without creating (to learn its total), or run under a credit allowance. */
+export type CreateOpts = {
+  /** Validate and price only: answer { amount_cents, mailings } and create nothing. */
+  quoteOnly?: boolean;
+  /** Mailings already counted ahead of this letter (earlier letters of the same batch, when pricing without creating them). */
+  priorOffset?: number;
+  /** The batch's known total: the credit limit is treated as at least this, and the batch is charged once at its end. */
+  allowanceCents?: number;
+};
+
 /** Everything after authentication, rate limiting and idempotency: validate, price, record, charge, hand to fulfilment. */
-export async function createLetter(caller: ApiCaller, body: Record<string, unknown>): Promise<Response> {
+export async function createLetter(caller: ApiCaller, body: Record<string, unknown>, opts: CreateOpts = {}): Promise<Response> {
   {
     const { accountId, keyId, livemode } = caller;
 
@@ -456,7 +466,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
 
     // Volume discount: the fee follows how many mailings this account has sent in
     // the last 30 days. Test letters are priced the same way, so a test shows the real price.
-    const prior = await recentMailings(accountId);
+    const prior = (await recentMailings(accountId)) + (opts.priorOffset ?? 0);
     let q;
     try {
       q = quote({ pages, size, colour, duplex, channel: "api", priorMailings: prior });
@@ -464,6 +474,8 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
       if (e instanceof PricingError) return NextResponse.json({ error: e.message }, { status: 400 });
       throw e;
     }
+
+    if (opts.quoteOnly) return NextResponse.json({ amount_cents: q.totalCents, mailings: q.mailings.length });
 
     const toL = toLinesOf({
       name: toAddr.name, line1: toAddr.line1, line2: toAddr.line2 ?? "", city: toAddr.city,
@@ -493,6 +505,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
     // fails the letter is refused. (A first letter is charged up front instead, below.)
     if (livemode) {
       const credit = await getCredit(accountId);
+      credit.limitCents = Math.max(credit.limitCents, opts.allowanceCents ?? 0); // a batch of known total may run past the limit; it is charged once at its end
       if (amountCents > credit.limitCents) {
         return NextResponse.json(
           { error: `This letter ($${(amountCents / 100).toFixed(2)}) is more than your credit limit of $${(credit.limitCents / 100).toFixed(2)}. Request an increase at https://sendletter.app/account/api`, code: "credit_limit_exceeded", credit_limit_cents: credit.limitCents, outstanding_cents: credit.outstandingCents },
@@ -694,7 +707,7 @@ ${fulfilmentHtml({
  * response instead of mailing a second letter. Used by POST /api/v1/letters and,
  * once per item, by POST /api/v1/letters/batch.
  */
-export async function createWithIdempotency(caller: ApiCaller, body: Record<string, unknown>, key: string | null): Promise<Response> {
+export async function createWithIdempotency(caller: ApiCaller, body: Record<string, unknown>, key: string | null, opts: CreateOpts = {}): Promise<Response> {
   let idemRecord: string | null = null;
   try {
     if (key !== null) {
@@ -711,7 +724,7 @@ export async function createWithIdempotency(caller: ApiCaller, body: Record<stri
 
     // One letter at a time per account: the spending-limit check, the volume count and the first-order
     // charge all read state that the previous letter writes, so concurrent requests must not interleave.
-    let res = await withAccountLock(caller.accountId, () => createLetter(caller, body));
+    let res = await withAccountLock(caller.accountId, () => createLetter(caller, body, opts));
     // Every error carries a stable code. Older validation errors only had a message: give them a generic one.
     if (res.status >= 400 && res.status < 500) {
       const j = await res.clone().json().catch(() => null);
