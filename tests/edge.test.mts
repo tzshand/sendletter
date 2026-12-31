@@ -499,3 +499,13 @@ test("csv: Date objects (what Postgres returns) are written as plain ISO timesta
   const d = new Date("2026-11-26T20:53:20.273Z");
   assert.equal(toCsv(["when", "meta"], [[d, { a: 1 }]]), 'when,meta\r\n2026-11-26T20:53:20.273Z,"{""a"":1}"\r\n');
 });
+
+test("db: array values bound for jsonb columns go out as JSON text, not a Postgres array literal (the live-letter 'invalid input syntax for type json' bug)", async () => {
+  const { toParam } = await import("../src/lib/db.ts");
+  assert.equal(toParam([{ code: "HST", rate: 14, cents: 12 }]), '[{"code":"HST","rate":14,"cents":12}]');
+  assert.equal(toParam([]), "[]");
+  const o = { a: 1 };
+  assert.equal(toParam(o), o);
+  assert.equal(toParam("x"), "x");
+  assert.equal(toParam(null), null);
+});

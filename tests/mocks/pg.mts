@@ -86,6 +86,14 @@ function matcher(where: string | undefined, params: unknown[]): (r: Row) => bool
   return (r) => tests.every((t) => t(r));
 }
 
+// Like node-postgres + a jsonb column: a JS array param is sent as an ARRAY literal, which
+// Postgres rejects for jsonb; JSON text is parsed. (No column in this schema is a Postgres array.)
+const JSONB = new Set(["tax_detail", "billing_snapshot", "price_breakdown", "metadata", "response_body", "payload"]);
+function jsonb(col: string, v: unknown): unknown {
+  if (!JSONB.has(col)) return v;
+  if (Array.isArray(v)) throw new Error("invalid input syntax for type json");
+  return typeof v === "string" ? JSON.parse(v) : v;
+}
 function run(text: string, params: unknown[]): Row[] {
   let m: RegExpMatchArray | null;
   if ((m = text.match(/^INSERT INTO "(\w+)" \((.*?)\) VALUES (.*?)(?: RETURNING (.*))?$/s))) {
@@ -95,7 +103,7 @@ function run(text: string, params: unknown[]): Row[] {
     const out: Row[] = [];
     for (let g = 0; g < groups; g++) {
       const row: Row = {};
-      names.forEach((c, i) => { row[c] = params[g * names.length + i]; });
+      names.forEach((c, i) => { row[c] = jsonb(c, params[g * names.length + i]); });
       out.push(pick(insertRow(t, row), ret ? cols(ret) : null));
     }
     return ret ? out : [];
@@ -109,7 +117,7 @@ function run(text: string, params: unknown[]): Row[] {
   }
   if ((m = text.match(/^UPDATE "(\w+)" SET (.*?)(?: WHERE (.*?))?(?: RETURNING (.*))?$/s))) {
     const [, t, setSql, where, ret] = m;
-    const sets = setSql.split(/, (?="\w+" = \$)/).map((p) => { const mm = p.match(/^"(\w+)" = \$(\d+)$/)!; return [mm[1], params[Number(mm[2]) - 1]] as const; });
+    const sets = setSql.split(/, (?="\w+" = \$)/).map((p) => { const mm = p.match(/^"(\w+)" = \$(\d+)$/)!; return [mm[1], jsonb(mm[1], params[Number(mm[2]) - 1])] as const; });
     const hit = rows(t).filter(matcher(where, params));
     for (const r of hit) for (const [k, v] of sets) r[k] = v;
     return ret ? hit.map((r) => pick(r, cols(ret))) : [];

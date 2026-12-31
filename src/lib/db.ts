@@ -36,6 +36,14 @@ function getPool(): Pool {
   return globalForPg.__sendletterPgPool;
 }
 
+// node-postgres turns a JS array into a Postgres ARRAY literal ({"{...}"}), which a
+// jsonb column rejects ("invalid input syntax for type json"). No column here is a
+// Postgres array type, so an array value can only be meant as JSON: send it as JSON
+// text (an empty array would otherwise become the object `{}`).
+export function toParam(v: unknown): unknown {
+  return Array.isArray(v) ? JSON.stringify(v) : v;
+}
+
 /**
  * Raised when the database itself is unreachable — connection refused, auth
  * failure, timeout, missing DATABASE_URL — as opposed to a query that simply
@@ -261,7 +269,7 @@ class QueryBuilder implements PromiseLike<DbResult<any[]>> {
           (row) =>
             `(${cols
               .map((c) => {
-                params.push(row[c]);
+                params.push(toParam(row[c]));
                 return `$${params.length}`;
               })
               .join(", ")})`
@@ -280,7 +288,7 @@ class QueryBuilder implements PromiseLike<DbResult<any[]>> {
       const entries = Object.entries(this.payload as Record<string, unknown>);
       const setSql = entries
         .map(([c, v]) => {
-          params.push(v);
+          params.push(toParam(v));
           return `${ident(c)} = $${params.length}`;
         })
         .join(", ");
