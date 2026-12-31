@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { RATES, RATES_VERSION, MAX_PAGES, type LetterSize } from "@/lib/pricing";
 import { VOLUME, volumeTable, estimateVolume, API_FROM_ALL_IN_CENTS } from "@/lib/volume";
-import { DEFAULT_DAILY_LIMIT_CENTS } from "@/lib/api-limits";
+import { START_CREDIT_CENTS, AUTO_CREDIT_CEILING_CENTS } from "@/lib/credit";
 
 // Public. The published rates, the volume discount table, and (with
 // ?letters_per_month=) a worked estimate. The calculator on the pricing post is
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       floor_reached_at_mailing: VOLUME.fullDiscountAt,
       table: volumeTable(),
     },
-    limits: { default_daily_spend_cents: DEFAULT_DAILY_LIMIT_CENTS, max_pages: MAX_PAGES },
+    limits: { starting_credit_cents: START_CREDIT_CENTS, auto_credit_ceiling_cents: AUTO_CREDIT_CEILING_CENTS, max_pages: MAX_PAGES },
     billing: "No subscription. Your first letter is charged when you send it; after that, usage is invoiced monthly.",
   };
 

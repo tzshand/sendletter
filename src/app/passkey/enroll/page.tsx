@@ -49,7 +49,7 @@ function EnrollInner() {
         throw new Error(data.error || "Could not finish setting up your passkey");
       }
       setState("done");
-      setTimeout(() => router.push("/profile"), 1200);
+      setTimeout(() => router.push("/account/profile"), 1200);
     } catch (err) {
       if (wasDismissed(err)) {
         setState("idle");

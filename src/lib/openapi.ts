@@ -58,7 +58,7 @@ export function buildOpenApi() {
           tags: ["Letters"],
           operationId: "createLetter",
           summary: "Send a letter",
-          description: "Creates a letter (alias: `POST /api/v1/send`). With a test key nothing is printed, mailed or billed. A customer's first live letter is charged up front.",
+          description: "Creates a letter (alias: `POST /api/v1/send`). With a test key nothing is printed, mailed or billed. A customer's first live letter is charged up front; after that the card is charged when unbilled letters reach the account's credit limit ($50 to start) and on the 1st of the month.",
           parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", minLength: 1, maxLength: 255 }, description: "Makes a retry safe: the same key and request returns the original response, with `Idempotent-Replayed: true`." }],
           requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateLetter" } } } },
           responses: {
@@ -68,7 +68,7 @@ export function buildOpenApi() {
             "402": errorRef("No card on file (live key), or the first letter's up-front charge was declined. Nothing was sent."),
             "409": errorRef("An identical request with this Idempotency-Key is still running."),
             "422": errorRef("The Idempotency-Key was used with a different request."),
-            "429": errorRef("Rate limited, or the daily spending limit would be exceeded."),
+            "429": errorRef("Rate limited, or the credit limit was reached and the earlier letters are not yet charged."),
             "503": errorRef("Temporarily unavailable; retry with the same Idempotency-Key."),
           },
         },
@@ -168,7 +168,7 @@ export function buildOpenApi() {
     },
     components: {
       securitySchemes: {
-        bearerAuth: { type: "http", scheme: "bearer", description: "`sl_live_…` mails and bills real letters; `sl_test_…` never does. Create keys at https://sendletter.app/account/developers." },
+        bearerAuth: { type: "http", scheme: "bearer", description: "`sl_live_…` mails and bills real letters; `sl_test_…` never does. Create keys at https://sendletter.app/account/api." },
       },
       schemas: {
         Address: addressSchema,
@@ -229,10 +229,10 @@ export function buildOpenApi() {
         QuoteRequest: { type: "object", required: ["pages"], properties: { pages: { type: "integer", minimum: 1, maximum: MAX_PAGES }, letter_size: { enum: ["standard", "large", "legal"] }, colour: { type: "boolean" }, duplex: { type: "boolean" }, letters_in_last_30_days: { type: "integer", minimum: 0 } } },
         Quote: { type: "object", properties: { letter_size: { type: "string" }, pages: { type: "integer" }, mailings: { type: "integer" }, stamps: { type: "integer" }, currency: { const: "cad" }, amount_cents: { type: "integer" }, price: { $ref: "#/components/schemas/Price" } } },
         Event: { type: "object", properties: { id: { type: "string" }, object: { const: "event" }, type: { enum: [...WEBHOOK_EVENTS, "webhook.test"] }, livemode: { type: "boolean" }, created: { type: "integer" }, data: { type: "object", properties: { object: { $ref: "#/components/schemas/Letter" } } } } },
-        Error: { type: "object", required: ["error", "code"], properties: { error: { type: "string" }, code: { type: "string", examples: ["daily_limit_exceeded"] } } },
+        Error: { type: "object", required: ["error", "code"], properties: { error: { type: "string" }, code: { type: "string", examples: ["credit_limit_exceeded"] } } },
       },
     },
-    "x-limits": { requests_per_minute: RATE_LIMIT.perMinute, letters_per_batch: MAX_BATCH, default_daily_spend_cents: 50_000 },
+    "x-limits": { requests_per_minute: RATE_LIMIT.perMinute, letters_per_batch: MAX_BATCH, starting_credit_cents: 5_000, auto_credit_ceiling_cents: 100_000 },
   };
 }
 

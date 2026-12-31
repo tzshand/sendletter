@@ -97,7 +97,7 @@ export default function DocsPage() {
           <Link href="/signup" className="text-xs font-semibold text-white/70 hover:text-white transition-colors">
             Create Account
           </Link>
-          <Link href="/profile" className="text-xs font-semibold text-white/70 hover:text-white transition-colors">
+          <Link href="/account/profile" className="text-xs font-semibold text-white/70 hover:text-white transition-colors">
             Dashboard
           </Link>
         </div>
@@ -143,7 +143,7 @@ export default function DocsPage() {
         </p>
         <ol className="text-sm text-gray-600 list-decimal list-inside space-y-1 mb-3">
           <li>Create an account at <Link href="/signup" className="text-blue-600 hover:underline">sendletter.app/signup</Link></li>
-          <li>Create a test key on <Link href="/account/developers" className="text-blue-600 hover:underline">Developers</Link></li>
+          <li>Create a test key on <Link href="/account/api" className="text-blue-600 hover:underline">Developers</Link></li>
           <li>Send a POST request (below), then <Code>GET</Code> the letter and watch its status</li>
           <li>When it works, add a card and create a live key. Your first live letter is charged when you send it</li>
         </ol>
@@ -187,7 +187,7 @@ export default function DocsPage() {
         <p className="text-sm text-gray-600 mt-2">
           Live keys start with <Code>sl_live_</Code> and mail and bill real letters. Test keys start with <Code>sl_test_</Code> and
           never print, mail or bill (see <a href="#test-mode" className="text-blue-600 hover:underline">Test mode</a>). You have at most one of each.
-          Keep keys secret. If one is compromised, replace it on <Link href="/account/developers" className="text-blue-600 hover:underline">Developers</Link>; the old key stops working immediately.
+          Keep keys secret. If one is compromised, replace it on <Link href="/account/api" className="text-blue-600 hover:underline">Developers</Link>; the old key stops working immediately.
         </p>
         <p className="text-sm text-gray-600 mt-2">
           A live key needs a valid payment method on file; without one requests return <Code>402</Code>. Test keys need no card.
@@ -319,7 +319,7 @@ ${ex(1, "standard", false).lines.map((l) => `      { "item": "${l.key}", "qty": 
 
         <H2 id="webhooks">Webhooks</H2>
         <p className="text-sm text-gray-600 mb-2">
-          Create endpoints on <Link href="/account/developers" className="text-blue-600 hover:underline">Developers</Link> or with{" "}
+          Create endpoints on <Link href="/account/api" className="text-blue-600 hover:underline">Developers</Link> or with{" "}
           <Code>POST /api/v1/webhooks</Code> (<Code>{`{ "url": "https://...", "events": ["letter.mailed"] }`}</Code>; omit <Code>events</Code> for all). The signing secret is
           returned once. Events: {WEBHOOK_EVENTS.map((e) => e).join(", ")}. A test key creates an endpoint that receives test letters.
         </p>
@@ -525,7 +525,7 @@ function verify(secret, header, rawBody) {
             ["404", "letter_not_found, webhook_not_found", "No such letter or endpoint for this key (test and live letters are separate)."],
             ["409", "request_in_progress, not_cancellable", "An identical request is still running; or the letter is already printed."],
             ["422", "idempotency_key_reuse", "That Idempotency-Key was used with a different request."],
-            ["429", "rate_limited, daily_limit_exceeded", "Too many requests (see <code>Retry-After</code>); or this letter would take today&apos;s spending over your daily limit."],
+            ["429", "rate_limited, credit_limit_exceeded", "Too many requests (see <code>Retry-After</code>); or a single letter is bigger than your whole credit limit, or the limit was reached and the earlier letters were not yet charged (retry after a few seconds, or request a higher limit)."],
             ["500", "internal_error, billing_record_failed", "Our fault. Nothing was sent or charged when it is <code>billing_record_failed</code>. Safe to retry with the same Idempotency-Key. <a href='mailto:support@sendletter.app' class='text-blue-600'>support@sendletter.app</a>"],
             ["503", "service_unavailable", "Temporarily unavailable. Retry after <code>Retry-After</code> with the same Idempotency-Key."],
           ]}
@@ -552,7 +552,7 @@ function verify(secret, header, rawBody) {
         <p className="text-sm text-gray-600 mb-2">
           <Code>POST /api/v1/letters/batch</Code> takes up to {MAX_BATCH} letters in one request and counts as <strong>one</strong> request, so you can send thousands of
           letters without coming near the limit: 5,000 letters is 50 requests. Each letter is created exactly as it would be by{" "}
-          <Code>POST /api/v1/letters</Code> (same validation, volume pricing, daily limit and webhooks), one after another, so letter 40 is priced after letters 1 to 39.
+          <Code>POST /api/v1/letters</Code> (same validation, volume pricing, credit limit and webhooks), one after another, so letter 40 is priced after letters 1 to 39.
         </p>
         <Pre>{`curl -X POST https://sendletter.app/api/v1/letters/batch \\
   -H "Authorization: Bearer sl_live_YOUR_KEY" \\
@@ -572,22 +572,22 @@ function verify(secret, header, rawBody) {
   "results": [
     { "index": 0, "status": "created",  "letter": { "id": "...", "status": "queued", ... } },
     { "index": 1, "status": "error", "http_status": 400, "code": "invalid_address", "error": "to.postal_code is not a valid Canadian postal code..." },
-    { "index": 2, "status": "error", "http_status": 429, "code": "daily_limit_exceeded", "error": "..." }
+    { "index": 2, "status": "error", "http_status": 429, "code": "credit_limit_exceeded", "error": "..." }
   ]
 }`}</Pre>
         <ul className="text-sm text-gray-600 list-disc list-inside space-y-1 mt-2">
           <li>A letter that fails does not stop the others. Fix it and re-send the batch with the same key to create just that one.</li>
-          <li>Once your daily spending limit is reached, the rest of the batch is refused at once with <Code>daily_limit_exceeded</Code>.</li>
+          <li>If your card cannot be charged when you reach your credit limit, the rest of the batch is refused at once with <Code>payment_failed</Code>; fix the card and send the same batch again.</li>
           <li>If a batch runs long (about 45 seconds) the remaining letters come back as <Code>not_processed</Code>. Re-send the same batch to create them.</li>
           <li>Only whole-request problems return a non-200 status: a bad key (<Code>401</Code>), no card on a live key (<Code>402</Code>), bad JSON, no Idempotency-Key or more than {MAX_BATCH} letters (<Code>400</Code>), the rate limit (<Code>429</Code>), or our database being unreachable (<Code>503</Code>).</li>
         </ul>
         <H3>Staying under the limit</H3>
         <ul className="text-sm text-gray-600 list-disc list-inside space-y-1">
-          <li><strong>Batch.</strong> One request for up to {MAX_BATCH} letters is the single biggest saving. Send batches one after another, not in parallel, so volume pricing and the daily limit are applied in order.</li>
+          <li><strong>Batch.</strong> One request for up to {MAX_BATCH} letters is the single biggest saving. Send batches one after another, not in parallel, so volume pricing and your credit limit are applied in order.</li>
           <li><strong>Use webhooks, not polling.</strong> Every status check is a request. Subscribe to <Code>letter.mailed</Code> instead of calling <Code>GET</Code> in a loop.</li>
           <li><strong>Honour <Code>Retry-After</Code>.</strong> On a <Code>429 rate_limited</Code>, wait that many seconds. If it is absent (a <Code>503</Code>, a network error), back off exponentially with jitter: 1 s, 2 s, 4 s, 8 s, up to about a minute.</li>
           <li><strong>Reuse the same Idempotency-Key on every retry</strong> of the same request. Retrying with a new key is how a duplicate letter is made.</li>
-          <li><strong>Do not retry a <Code>429 daily_limit_exceeded</Code></strong> until tomorrow (Toronto time) or until you raise your limit on Developers; it will keep failing.</li>
+          <li><strong>Do not retry a <Code>402 payment_failed</Code></strong> until the card is fixed on your <Link href="/account/profile" className="text-blue-600 hover:underline">profile</Link>; it will keep failing.</li>
           <li><strong>Need more than {RATE_LIMIT.perMinute} requests a minute?</strong> Batching almost always removes the need. If it does not, email <a href="mailto:support@sendletter.app" className="text-blue-600 hover:underline">support@sendletter.app</a> with what you are doing.</li>
         </ul>
         <Pre>{`// Node: send a long list in batches, retrying politely.
@@ -618,19 +618,20 @@ async function sendAll(letters, runId = randomUUID()) {
   }
 }`}</Pre>
 
-        <H2 id="spend">Spending limits</H2>
+        <H2 id="spend">Credit limit</H2>
         <p className="text-sm text-gray-600 mb-2">
-          Every account starts with a limit of <strong>$500 a day</strong> (Toronto time) across its live keys, so a bug in your code cannot run up a
-          bill. You can set your own limit anywhere up to your approved maximum on <Link href="/account/developers" className="text-blue-600 hover:underline">Developers</Link>.
-          A letter that would take the day&apos;s spending over the limit is refused with <Code>429 daily_limit_exceeded</Code> and nothing is created. To go above $500 a day,
-          use <em>Request a higher maximum</em> on the same page and tell us what you are sending; we reply by email.
+          Every account starts with a <strong>$50 credit limit</strong>: the most unbilled letters it can run up, so a bug in your code cannot run up a
+          bill. When the next letter would pass the limit, your saved card is charged for what you owe, then the letter goes through. Each charge that
+          uses at least half your limit raises it by 15%, up to $1,000. You can see your limit, and ask for a higher one with <em>Request a higher limit</em>, on the{" "}
+          <Link href="/account/api" className="text-blue-600 hover:underline">API tab</Link>; tell us what you are sending and we reply by email. If a charge fails, new letters are refused
+          with <Code>402 payment_failed</Code> and nothing is created until the card is fixed.
         </p>
 
         <H2 id="billing">Billing</H2>
         <p className="text-sm text-gray-600 mb-2">
           No subscription and no minimum. <strong>Your first live letter is charged when you send it</strong>, before it is accepted, so a card that will not pay is
-          found out on letter one (if it is declined, nothing is sent and you get <Code>402 payment_failed</Code>). After that, usage is invoiced{" "}
-          <strong>once a month</strong>, on the 1st, for the month just ended, as one charge to your saved card. Every invoice lists its letters and is on{" "}
+          found out on letter one (if it is declined, nothing is sent and you get <Code>402 payment_failed</Code>). After that, your saved card is charged{" "}
+          <strong>whenever you reach your credit limit</strong>, and for anything left on the <strong>1st of the month</strong>. Every invoice lists its letters and is on{" "}
           <Link href="/account/invoices" className="text-blue-600 hover:underline">Invoices</Link>, printable and exportable as CSV. Cancelling a queued letter removes it from billing,
           or refunds it if it was already charged. No GST/HST is charged.
         </p>
@@ -658,7 +659,7 @@ async function sendAll(letters, runId = randomUUID()) {
             ["Delivery country", "Canada only (to.country = \"CA\")"],
             ["Requests per key", `${RATE_LIMIT.perMinute} a minute; a batch of up to ${MAX_BATCH} letters counts as one`],
             ["Letters per batch", String(MAX_BATCH)],
-            ["Daily spending", "$500 a day to start; set your own limit, or request a higher maximum"],
+            ["Credit limit", "$50 to start; grows 15% per charge up to $1,000; request a higher limit"],
             ["Idempotency keys", `1&ndash;255 characters, remembered ${IDEMPOTENCY_TTL_DAYS} days`],
             ["Webhook endpoints", "10 per account, https only"],
           ]}

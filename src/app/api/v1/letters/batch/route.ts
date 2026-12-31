@@ -8,7 +8,7 @@ import { createWithIdempotency, MAX_BATCH } from "@/lib/letter-create";
 // Send many letters in one request. A batch counts as ONE request against your
 // rate limit, however many letters it holds, which is how to send in bulk without
 // ever being rate limited. Each letter is created exactly as POST /api/v1/letters
-// would create it (same validation, volume pricing, daily limit, webhooks), one
+// would create it (same validation, volume pricing, credit limit, webhooks), one
 // after another, so letter 40 of a batch is priced after letters 1 to 39.
 //
 //   Idempotency-Key (required): the batch's key. Item i is created under the key
@@ -16,7 +16,7 @@ import { createWithIdempotency, MAX_BATCH } from "@/lib/letter-create";
 //   only the letters that were not created the first time, and replays the rest.
 //
 // The response is 200 with a result per letter, in order. A letter that fails
-// (bad address, daily limit reached, ...) does not stop the others.
+// (bad address, credit limit reached, ...) does not stop the others.
 
 /** Stop starting new letters after this long, so the request answers before a proxy gives up. */
 const TIME_BUDGET_MS = 45_000;
@@ -73,8 +73,8 @@ export async function POST(req: Request) {
         results.push({ index: i, status: res.headers.get("idempotent-replayed") === "true" ? "replayed" : "created", letter: j });
       } else {
         results.push({ index: i, status: "error", http_status: res.status, code: String(j.code ?? "error"), error: String(j.error ?? "Failed") });
-        // Once the daily limit is hit every later letter would fail the same way: say so once and stop spending time.
-        if (j.code === "daily_limit_exceeded" || j.code === "payment_failed") {
+        // Once the credit limit is hit every later letter would fail the same way: say so once and stop spending time.
+        if (j.code === "credit_limit_exceeded" || j.code === "payment_failed") {
           for (let k = i + 1; k < letters.length; k++) {
             results.push({ index: k, status: "error", http_status: res.status, code: String(j.code), error: String(j.error) });
           }

@@ -23,7 +23,7 @@ Base URL: https://sendletter.app
 Auth: Authorization: Bearer <key>
 - sl_live_... : mails and bills real letters. Needs a card on file (402 payment_method_required otherwise).
 - sl_test_... : validates and prices a letter, never prints, mails or bills. Needs no card. Test and live letters, keys and idempotency keys are separate.
-Create keys at https://sendletter.app/account/developers (one live and one test key at a time).
+Create keys at https://sendletter.app/account/api (one live and one test key at a time).
 Rate limit: ${RATE_LIMIT.perMinute} requests a minute per key (headers X-RateLimit-Limit, X-RateLimit-Remaining; Retry-After on 429). POST /api/v1/quote without a key and GET /api/v1/pricing are public.
 
 ## Endpoints
@@ -64,7 +64,7 @@ Send Idempotency-Key on every create. Same key + same request: the original resp
 
 ## Bulk sending
 
-POST /api/v1/letters/batch with { "letters": [ ...up to ${MAX_BATCH} create bodies... ] } and a REQUIRED Idempotency-Key. One request regardless of letter count. Letter i is created under "<key>:<i>", so re-sending the same batch with the same key creates only what is missing and replays the rest. Response 200: { object: "batch", total, created, replayed, failed, not_processed, results: [ { index, status: "created|replayed|error|not_processed", letter | { http_status, code, error } } ] }. A failing letter does not stop the others. Once the daily limit is hit the rest fail at once. After about 45 seconds the remainder return not_processed: send the same batch again. To stay under the rate limit: batch, send batches one after another, use webhooks instead of polling, honour Retry-After, back off with jitter, reuse the same key on retries.
+POST /api/v1/letters/batch with { "letters": [ ...up to ${MAX_BATCH} create bodies... ] } and a REQUIRED Idempotency-Key. One request regardless of letter count. Letter i is created under "<key>:<i>", so re-sending the same batch with the same key creates only what is missing and replays the rest. Response 200: { object: "batch", total, created, replayed, failed, not_processed, results: [ { index, status: "created|replayed|error|not_processed", letter | { http_status, code, error } } ] }. A failing letter does not stop the others. If the card cannot be charged at the credit limit the rest fail at once with payment_failed. After about 45 seconds the remainder return not_processed: send the same batch again. To stay under the rate limit: batch, send batches one after another, use webhooks instead of polling, honour Retry-After, back off with jitter, reuse the same key on retries.
 
 ## Status and cancellation
 
@@ -81,12 +81,12 @@ Answer 2xx within 10 seconds. Failures are retried after ${RETRY_DELAYS_MS.map((
 total = (mailing fee + envelope) x mailings + pages x page rate + stamps x ${$(RATES.stampCents)}
 Mailing fee (API): ${$(VOLUME.listCents)} on your first letter, falling automatically to ${$(VOLUME.floorCents)} by your ${VOLUME.fullDiscountAt}th mailing in a rolling ${VOLUME.windowDays} days. Page: ${$(RATES.pageCents.bw)} black and white, ${$(RATES.pageCents.colour)} colour. Envelope: ${$(RATES.envelopeCents.standard)} (#10), ${$(RATES.envelopeCents.large)} (9x12), ${$(RATES.envelopeCents.legal)} (10x15).
 One black-and-white page in a #10 envelope, all in: ${volumeTable([1, 10, 50, 100]).map((t) => `${$(one(t.mailing_number - 1))} at mailing ${t.mailing_number}`).join("; ")}. The lowest is ${$(API_FROM_ALL_IN_CENTS)}.
-Billing: no subscription. The first live letter is charged when you send it (declined: 402 payment_failed, nothing sent). After that usage is invoiced once a month on the 1st. Invoices and order history, with CSV export, are in your account.
-Spending limit: $500 a day (Toronto time) to start, adjustable by you up to your approved maximum; a letter over it is refused with 429 daily_limit_exceeded. Request a higher maximum on the Developers page.
+Billing: no subscription. The first live letter is charged when you send it (declined: 402 payment_failed, nothing sent). After that the card is charged whenever unbilled letters reach the credit limit, and for the rest on the 1st of the month. Invoices and order history, with CSV export, are in your account.
+Credit limit: $50 to start. When a letter would take unbilled usage past it, the saved card is charged for what is owed first (402 payment_failed if that fails, nothing is sent); each charge that used at least half the limit raises it 15%, up to $1,000. Request a higher limit on the API tab of your account.
 
 ## Errors
 
-{ "error": "<message>", "code": "<stable code>" }. 400 invalid_request, invalid_address, unsupported_destination, invalid_body, invalid_json, invalid_letter_size, invalid_options, invalid_pages, invalid_reference, invalid_metadata, invalid_idempotency_key, idempotency_key_required, invalid_batch, batch_too_large, invalid_webhook; 401 invalid_api_key; 402 payment_method_required, payment_failed; 404 letter_not_found, webhook_not_found; 409 request_in_progress, not_cancellable; 422 idempotency_key_reuse; 429 rate_limited, daily_limit_exceeded; 500 internal_error, billing_record_failed (nothing sent or charged); 503 service_unavailable (retry with the same key).
+{ "error": "<message>", "code": "<stable code>" }. 400 invalid_request, invalid_address, unsupported_destination, invalid_body, invalid_json, invalid_letter_size, invalid_options, invalid_pages, invalid_reference, invalid_metadata, invalid_idempotency_key, idempotency_key_required, invalid_batch, batch_too_large, invalid_webhook; 401 invalid_api_key; 402 payment_method_required, payment_failed; 404 letter_not_found, webhook_not_found; 409 request_in_progress, not_cancellable; 422 idempotency_key_reuse; 429 rate_limited, credit_limit_exceeded; 500 internal_error, billing_record_failed (nothing sent or charged); 503 service_unavailable (retry with the same key).
 
 ## Limits and honesty
 

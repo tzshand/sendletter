@@ -586,7 +586,7 @@ export default function Home() {
             {isFr ? "Envoyez une lettre en ligne" : "Send a Letter Online"}
           </h1>
           <a
-            href={sessionUser ? "/profile" : "/signup"}
+            href={sessionUser ? "/account/profile" : "/signup"}
             className="text-xs font-semibold text-white/70 hover:text-white transition-colors whitespace-nowrap"
           >
             {sessionUser ? sessionUser.firstName : (isFr ? "Accès API" : "API Access")}

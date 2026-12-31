@@ -203,25 +203,82 @@ test("idempotency keys: 255 characters ok, 256 not; unicode and spaces not; batc
 
 // ── Money boundaries ────────────────────────────────────────────
 
-test("daily limit: exactly at the limit is allowed, one cent over is refused", async () => {
+test("credit: letters run up to the limit, the next one collects what is owed, and the limit grows 15%", async () => {
   setup();
-  const price = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0 }).totalCents; // 248
-  pg.rows("sendletter_accounts")[0].daily_spend_limit_cents = price;
-  assert.equal((await send.POST(post(draft()))).status, 200, "spends exactly the limit");
-  assert.equal((await send.POST(post(draft()))).status, 429, "anything more is over");
-  // One cent short of room for the next letter (which, as the account's 2nd mailing, is cheaper than the 1st).
-  const next = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 1 }).totalCents;
-  pg.rows("sendletter_accounts")[0].daily_spend_limit_cents = price + next - 1;
-  assert.equal((await send.POST(post(draft()))).status, 429, "one cent short of room");
-  pg.rows("sendletter_accounts")[0].daily_spend_limit_cents = price + next;
-  assert.equal((await send.POST(post(draft()))).status, 200, "exactly enough room");
+  const first = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0 }).totalCents; // 248
+  const second = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 1 }).totalCents;
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = first + second; // exactly two letters fit
+  assert.equal((await send.POST(post(draft()))).status, 200);
+  assert.equal((await send.POST(post(draft()))).status, 200, "exactly at the limit is allowed");
+  assert.equal(stripeMock.intents.length, 0, "nothing is charged while usage fits under the limit");
+  assert.equal((await send.POST(post(draft()))).status, 200, "the third collects what is owed first, then goes through");
+  assert.equal(stripeMock.intents.length, 1);
+  assert.equal(stripeMock.intents[0].amount, first + second, "the card is charged for the two earlier letters");
+  const inv = pg.rows("sendletter_invoices").find((i) => i.kind === "threshold")!;
+  assert.equal(inv.status, "paid");
+  assert.equal(inv.letters, 2);
+  assert.equal(pg.rows("sendletter_api_usage").filter((u) => u.billed).length, 2);
+  assert.equal(pg.rows("sendletter_api_usage").filter((u) => !u.billed).length, 1, "the third waits for the next charge");
+  const grown = Math.round(((first + second) * 1.15) / 100) * 100;
+  assert.equal(pg.rows("sendletter_accounts")[0].credit_limit_cents, grown, "limit +15%, to a whole dollar");
 });
 
-test("limits: a user limit above the approved cap is clamped to the cap", async () => {
+test("credit: a failed charge at the limit refuses the letter with 402 and records nothing new", async () => {
   setup();
-  pg.rows("sendletter_accounts")[0].daily_spend_limit_cents = 10_000_000;
-  pg.rows("sendletter_accounts")[0].daily_spend_cap_cents = 100;
-  assert.equal((await send.POST(post(draft()))).status, 429, "the cap of $1.00 wins");
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 300;
+  assert.equal((await send.POST(post(draft()))).status, 200); // $2.48 owed
+  stripeMock.failNext("Your card was declined.");
+  const res = await send.POST(post(draft()));
+  assert.equal(res.status, 402);
+  const j = await res.json();
+  assert.equal(j.code, "payment_failed");
+  assert.equal(j.outstanding_cents, 248);
+  assert.equal(pg.rows("sendletter_orders").filter((o) => o.to_name === "Recipient").length, 1, "the refused letter was not recorded");
+  assert.equal(pg.rows("sendletter_api_usage").filter((u) => !u.billed && !u.voided_at).length, 1, "the earlier usage is released, to be retried");
+  // The card is fixed: the next letter collects and goes through.
+  assert.equal((await send.POST(post(draft()))).status, 200);
+});
+
+test("credit: one letter bigger than the whole limit is refused with 429 and an invitation to ask for more", async () => {
+  setup();
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 100;
+  const res = await send.POST(post(draft()));
+  assert.equal(res.status, 429);
+  const j = await res.json();
+  assert.equal(j.code, "credit_limit_exceeded");
+  assert.equal(j.credit_limit_cents, 100);
+  assert.equal(stripeMock.intents.length, 0);
+});
+
+test("credit: growth is 15% to a whole dollar, never past $1,000; the operator is told once at the ceiling", async () => {
+  const { nextCreditCents, growCreditAfterCharge } = await import("../src/lib/credit.ts");
+  assert.equal(nextCreditCents(5000), 5800); // 57.50 -> $58
+  assert.equal(nextCreditCents(5800), 6700);
+  assert.equal(nextCreditCents(90000), 100000, "capped at the ceiling");
+  assert.equal(nextCreditCents(100000), 100000, "stays");
+  assert.equal(nextCreditCents(150000), 150000, "a limit the operator set higher is left alone");
+  assert.ok(nextCreditCents(100) > 100, "always moves up at least a dollar");
+
+  setup();
+  const acct = pg.rows("sendletter_accounts")[0];
+  acct.credit_limit_cents = 90000;
+  await growCreditAfterCharge(ACCT, 100); // a small charge does not use the credit
+  assert.equal(acct.credit_limit_cents, 90000, "a charge under half the limit does not grow it");
+  assert.equal(resend.sent.length, 0);
+  await growCreditAfterCharge(ACCT, 90000);
+  assert.equal(acct.credit_limit_cents, 100000);
+  assert.equal(resend.sent.length, 1, "operator alert");
+  assert.match(String((resend.sent[0] as { subject: string }).subject), /Credit limit reached \$1000/);
+  await growCreditAfterCharge(ACCT, 100000);
+  assert.equal(resend.sent.length, 1, "no repeat alert");
+  assert.equal(acct.credit_limit_cents, 100000);
+});
+
+test("credit: a test key never counts against the limit or charges the card", async () => {
+  setup();
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 100;
+  assert.equal((await send.POST(post(draft(), TEST))).status, 200);
+  assert.equal(stripeMock.intents.length, 0);
 });
 
 test("billing: three letters sent at once on a brand-new account charge the card once, up front", async () => {

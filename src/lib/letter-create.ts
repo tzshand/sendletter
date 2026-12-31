@@ -1,7 +1,8 @@
 import { NextResponse, after } from "next/server";
 import type { ApiCaller } from "@/lib/api-auth";
 import { beginIdempotency, completeIdempotency, releaseIdempotency, hashRequest } from "@/lib/idempotency";
-import { getLimits, recentMailings, spentToday } from "@/lib/api-limits";
+import { recentMailings } from "@/lib/api-limits";
+import { collectOutstanding, getCredit } from "@/lib/credit";
 import { chargeUsage } from "@/lib/invoices";
 import { emitEvent } from "@/lib/webhooks";
 import { serializeLetter, type Warning } from "@/lib/letters";
@@ -464,23 +465,6 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
       throw e;
     }
 
-    // Daily spend limit (live only). The customer sets it; we set the ceiling.
-    if (livemode) {
-      const { limitCents } = await getLimits(accountId);
-      const spent = await spentToday(accountId);
-      if (spent + q.totalCents > limitCents) {
-        return NextResponse.json(
-          {
-            error: `This letter ($${(q.totalCents / 100).toFixed(2)}) would take today's spending to $${((spent + q.totalCents) / 100).toFixed(2)}, over your daily limit of $${(limitCents / 100).toFixed(2)}. Raise the limit or request an increase at https://sendletter.app/account/developers`,
-            code: "daily_limit_exceeded",
-            daily_limit_cents: limitCents,
-            spent_today_cents: spent,
-          },
-          { status: 429 },
-        );
-      }
-    }
-
     const toL = toLinesOf({
       name: toAddr.name, line1: toAddr.line1, line2: toAddr.line2 ?? "", city: toAddr.city,
       province: toAddr.province ?? "", postalCode: toAddr.postal_code ?? "",
@@ -502,6 +486,37 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
       // behind, so counting orders would let the retry skip the up-front charge.
       const { data: paid } = await db.from("sendletter_invoices").select("id").eq("account_id", accountId).eq("status", "paid").limit(1);
       firstOrder = !paid || paid.length === 0;
+    }
+
+    // Rolling credit (live only): unbilled usage may not pass the account's credit limit. A letter
+    // that would take it over first collects what is owed from the card on file; if that charge
+    // fails the letter is refused. (A first letter is charged up front instead, below.)
+    if (livemode) {
+      const credit = await getCredit(accountId);
+      if (amountCents > credit.limitCents) {
+        return NextResponse.json(
+          { error: `This letter ($${(amountCents / 100).toFixed(2)}) is more than your credit limit of $${(credit.limitCents / 100).toFixed(2)}. Request an increase at https://sendletter.app/account/api`, code: "credit_limit_exceeded", credit_limit_cents: credit.limitCents, outstanding_cents: credit.outstandingCents },
+          { status: 429 },
+        );
+      }
+      if (!firstOrder && credit.outstandingCents + amountCents > credit.limitCents) {
+        if (credit.outstandingCents > 0) {
+          const paidUp = await collectOutstanding(accountId);
+          if (!paidUp.ok && !paidUp.skipped) {
+            return NextResponse.json(
+              { error: `You have reached your credit limit of $${(credit.limitCents / 100).toFixed(2)} and your card could not be charged for the $${(credit.outstandingCents / 100).toFixed(2)} owed: ${paidUp.error}. Nothing was sent. Update your card at https://sendletter.app/account/profile`, code: "payment_failed", credit_limit_cents: credit.limitCents, outstanding_cents: credit.outstandingCents },
+              { status: 402 },
+            );
+          }
+        }
+        const after = await getCredit(accountId);
+        if (after.outstandingCents + amountCents > after.limitCents) {
+          return NextResponse.json(
+            { error: `You have reached your credit limit of $${(after.limitCents / 100).toFixed(2)} ($${(after.outstandingCents / 100).toFixed(2)} not yet charged). Try again in a moment, or request an increase at https://sendletter.app/account/api`, code: "credit_limit_exceeded", credit_limit_cents: after.limitCents, outstanding_cents: after.outstandingCents },
+            { status: 429, headers: { "Retry-After": "5" } },
+          );
+        }
+      }
     }
 
     // Insert order into sendletter_orders
@@ -585,7 +600,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
           await db.from("sendletter_api_usage").update({ voided_at: new Date().toISOString() }).eq("id", usage.id);
           await db.from("sendletter_orders").update({ status: "cancelled", cancelled_at: new Date().toISOString() }).eq("id", order.id);
           return NextResponse.json(
-            { error: `Your first letter is charged up front and your card could not be charged: ${charge.error}. Nothing was sent. Update your card at https://sendletter.app/account/developers`, code: "payment_failed" },
+            { error: `Your first letter is charged up front and your card could not be charged: ${charge.error}. Nothing was sent. Update your card at https://sendletter.app/account/profile`, code: "payment_failed" },
             { status: 402 },
           );
         }

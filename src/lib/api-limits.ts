@@ -1,12 +1,8 @@
-// Daily spend limits and the trailing-30-day mailing count that drives the volume
-// discount. Both read the usage table, which has one row per billable API letter.
+// Toronto-time day and month boundaries, and the trailing-30-day mailing count that
+// drives the volume discount. Reads the usage table, which has one row per billable API letter.
 
 import { getDb } from "./db";
 import { VOLUME } from "./volume-curve";
-
-/** Default for a new account, in cents. A customer can lower their limit or ask us to raise the cap. */
-export const DEFAULT_DAILY_LIMIT_CENTS = 50_000;
-export const MAX_DAILY_LIMIT_CENTS = 100_000_000; // $1,000,000: a sanity bound on what a customer may type
 
 // Offset of America/Toronto from UTC at an instant, in ms.
 function torontoOffsetMs(at: Date): number {
@@ -46,17 +42,6 @@ export async function spentToday(accountId: string, now = new Date()): Promise<n
     .gte("created_at", torontoDayStart(now).toISOString())
     .isNull("voided_at");
   return (data ?? []).reduce((s: number, r: { amount_cents: number }) => s + r.amount_cents, 0);
-}
-
-export async function getLimits(accountId: string): Promise<{ limitCents: number; capCents: number }> {
-  const { data } = await getDb()
-    .from("sendletter_accounts")
-    .select("daily_spend_limit_cents, daily_spend_cap_cents")
-    .eq("id", accountId)
-    .single();
-  const cap = Number(data?.daily_spend_cap_cents ?? DEFAULT_DAILY_LIMIT_CENTS);
-  const limit = Math.min(Number(data?.daily_spend_limit_cents ?? DEFAULT_DAILY_LIMIT_CENTS), cap);
-  return { limitCents: limit, capCents: cap };
 }
 
 /** Mailings in the account's trailing 30 days: the volume the discount is read from. */

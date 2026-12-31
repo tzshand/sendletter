@@ -378,23 +378,15 @@ test("volume: the mailing fee follows the account's mailings in the last 30 days
   assert.equal(j.amount_cents, volumeBaseCents(10) + 10 + 15 + 124);
 });
 
-test("limits: a letter that would push today's spend over the daily limit is refused with 429", async () => {
+test("credit: the default limit is $50, and a letter that would pass it charges what is owed first", async () => {
   setup();
-  pg.rows("sendletter_accounts")[0].daily_spend_limit_cents = 500; // $5.00
-  pg.seed("sendletter_api_usage", [{ account_id: ACCT, api_key_id: "key-live", letter_mode: "draft", letter_size: "standard", amount_cents: 300, mailings: 1 }]);
-  const res = await send.POST(post(draft())); // $2.48 more -> $5.48
-  assert.equal(res.status, 429);
-  const j = await res.json();
-  assert.equal(j.code, "daily_limit_exceeded");
-  assert.equal(j.spent_today_cents, 300);
-  assert.equal(pg.rows("sendletter_orders").filter((o) => o.to_name === "Recipient").length, 0, "nothing recorded");
-});
-
-test("limits: the default is $500 a day, and test letters never count", async () => {
-  setup();
-  pg.seed("sendletter_api_usage", [{ account_id: ACCT, api_key_id: "key-live", letter_mode: "draft", letter_size: "standard", amount_cents: 49_900, mailings: 1 }]);
-  assert.equal((await send.POST(post(draft()))).status, 429); // $499.00 + $2.48 > $500.00
-  assert.equal((await send.POST(post(draft(), TEST))).status, 200);
+  pg.seed("sendletter_api_usage", [{ account_id: ACCT, api_key_id: "key-live", letter_mode: "draft", letter_size: "standard", amount_cents: 4_900, mailings: 1 }]);
+  const res = await send.POST(post(draft())); // $49.00 owed + $2.48 > $50.00
+  assert.equal(res.status, 200);
+  assert.equal(stripeMock.intents.length, 1);
+  assert.equal(stripeMock.intents[0].amount, 4_900, "the card is charged for what was already owed");
+  assert.equal(pg.rows("sendletter_invoices").filter((i) => i.kind === "threshold").length, 1);
+  assert.equal(pg.rows("sendletter_accounts")[0].credit_limit_cents ?? 5_000, 5_800, "$50 grows to $58");
 });
 
 test("billing: the first live letter is charged up front, on its own paid invoice, before it is accepted", async () => {
@@ -729,7 +721,8 @@ test("pricing: the public table has the $1.69 floor, the curve and a worked esti
   assert.equal(j.as_low_as_cents, 169);
   assert.equal(j.volume_discount.floor_cents, 20);
   assert.equal(j.volume_discount.table.at(-1).base_fee_cents, 20);
-  assert.equal(j.limits.default_daily_spend_cents, 50_000);
+  assert.equal(j.limits.starting_credit_cents, 5_000);
+  assert.equal(j.limits.auto_credit_ceiling_cents, 100_000);
   assert.equal(j.estimate.steady_state_letter_cents, 169);
   assert.equal((await pricingRoute.GET(new Request("http://x/api/v1/pricing?letters_per_month=0"))).status, 400);
 });
@@ -820,14 +813,20 @@ test("batch: a bad letter fails alone; the rest are still created, and a correct
   assert.deepEqual(fixed.results.map((r: { status: string }) => r.status), ["replayed", "created", "replayed"]);
 });
 
-test("batch: once the daily limit is reached the remaining letters are refused without more work", async () => {
+test("batch: letters keep going past the credit limit by collecting from the card, and stop at the first failed charge", async () => {
   setup();
-  pg.rows("sendletter_accounts")[0].daily_spend_limit_cents = 500; // two letters fit, the third does not
-  const j = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C"), item("D")], "limited"))).json();
-  assert.deepEqual(j.results.map((r: { status: string }) => r.status), ["created", "created", "error", "error"]);
-  assert.equal(j.results[2].code, "daily_limit_exceeded");
-  assert.equal(j.results[3].code, "daily_limit_exceeded");
-  assert.equal(pg.rows("sendletter_api_usage").length, 2);
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 500; // two letters fit, the third collects
+  const ok = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C"), item("D")], "collect"))).json();
+  assert.deepEqual(ok.results.map((r: { status: string }) => r.status), ["created", "created", "created", "created"]);
+  assert.ok(stripeMock.intents.length >= 1, "the third letter charged the first two");
+  pg.reset(); stripeMock.clear(); setup();
+  pg.rows("sendletter_accounts")[0].credit_limit_cents = 500;
+  await send.POST(post(draft({}, "A1"))); await send.POST(post(draft({}, "A2")));
+  stripeMock.failNext("Your card was declined.");
+  const j = await (await batchRoute.POST(bpost([item("A"), item("B"), item("C")], "declined"))).json();
+  assert.deepEqual(j.results.map((r: { status: string }) => r.status), ["error", "error", "error"]);
+  assert.equal(j.results[0].code, "payment_failed");
+  assert.equal(j.results[2].code, "payment_failed", "the rest are refused without more work");
 });
 
 test("batch: needs an Idempotency-Key, a non-empty array, and at most 100 letters", async () => {

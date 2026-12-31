@@ -184,6 +184,13 @@ alter table sendletter_api_keys add column if not exists last_used_at timestampt
 alter table sendletter_accounts add column if not exists daily_spend_limit_cents integer not null default 50000;
 alter table sendletter_accounts add column if not exists daily_spend_cap_cents integer not null default 50000;
 
+-- Rolling credit: the most unbilled usage the account may run up before its card is
+-- charged. Starts at $50 and grows 15% per qualifying charge (see lib/credit.ts). The
+-- daily limit/cap columns above are no longer used. credit_alert_sent_at: the operator
+-- has been told this account reached the automatic ceiling.
+alter table sendletter_accounts add column if not exists credit_limit_cents integer not null default 5000;
+alter table sendletter_accounts add column if not exists credit_alert_sent_at timestamptz;
+
 -- Orders: which key placed it, the caller's own reference and metadata, and
 -- whether it was a test letter. Status moves pending -> printed -> mailed, or to cancelled.
 alter table sendletter_orders add column if not exists livemode boolean not null default true;

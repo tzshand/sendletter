@@ -81,7 +81,7 @@ function SignupForm() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ token }),
             });
-            router.push("/profile");
+            router.push("/account/profile");
             return;
           }
         } catch (err) {
@@ -89,11 +89,11 @@ function SignupForm() {
         } finally {
           setEnrolling(false);
         }
-        router.push("/profile?passkey=skipped");
+        router.push("/account/profile?passkey=skipped");
         return;
       }
 
-      router.push("/profile");
+      router.push("/account/profile");
     } catch {
       setError("Something went wrong");
     } finally {

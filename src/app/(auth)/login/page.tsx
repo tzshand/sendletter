@@ -49,7 +49,7 @@ function LoginForm() {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error || "Passkey sign-in failed");
     }
-    router.push("/profile");
+    router.push("/account/profile");
   }
 
   /**
@@ -137,7 +137,7 @@ function LoginForm() {
         return;
       }
 
-      router.push("/profile");
+      router.push("/account/profile");
     } catch {
       setError("Something went wrong");
     } finally {

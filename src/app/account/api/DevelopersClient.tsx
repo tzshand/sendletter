@@ -12,7 +12,7 @@ type Props = {
   hasCard: boolean;
   liveKey: Key;
   testKey: Key;
-  limits: { limitCents: number; capCents: number; spentCents: number };
+  credit: { limitCents: number; outstandingCents: number; ceilingCents: number };
   volume: { mailings: number; currentFeeCents: number; listFeeCents: number; floorFeeCents: number; floorAt: number; asLowAsCents: number };
   endpoints: Endpoint[];
   validEvents: string[];
@@ -58,16 +58,10 @@ export function DevelopersClient(p: Props) {
     if (j) { setFresh({ label: `New ${mode} key. Copy it now, it is shown once:`, secret: String(j.key) }); router.refresh(); }
   };
 
-  const [limitInput, setLimitInput] = useState((p.limits.limitCents / 100).toString());
-  const saveLimit = async () => {
-    const j = await call("limit", "/api/account/limits", { method: "PATCH", body: JSON.stringify({ daily_limit_dollars: Number(limitInput) }) });
-    if (j) { setMsg({ kind: "ok", text: "Daily limit saved." }); router.refresh(); }
-  };
-
   const [req, setReq] = useState({ dollars: "", volume: "", reason: "" });
   const [showReq, setShowReq] = useState(false);
   const sendReq = async () => {
-    const j = await call("req", "/api/account/limit-requests", { method: "POST", body: JSON.stringify({ requested_daily_dollars: Number(req.dollars), expected_volume: req.volume, reason: req.reason }) });
+    const j = await call("req", "/api/account/limit-requests", { method: "POST", body: JSON.stringify({ requested_credit_dollars: Number(req.dollars), expected_volume: req.volume, reason: req.reason }) });
     if (j) { setMsg({ kind: "ok", text: "Request sent. We will reply by email, usually within one business day." }); setShowReq(false); setReq({ dollars: "", volume: "", reason: "" }); }
   };
 
@@ -86,15 +80,15 @@ export function DevelopersClient(p: Props) {
     if (j) router.refresh();
   };
 
-  const pct = Math.min(100, Math.round((p.limits.spentCents / Math.max(1, p.limits.limitCents)) * 100));
+  const pct = Math.min(100, Math.round((p.credit.outstandingCents / Math.max(1, p.credit.limitCents)) * 100));
   const toFloor = Math.max(0, p.volume.floorAt - p.volume.mailings);
 
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-gray-900">Developers</h1>
+        <h1 className="text-xl font-bold text-gray-900">API</h1>
         <p className="text-sm text-gray-500 mt-1">
-          API keys, spending limits and webhooks. <Link href="/docs" className="text-brand hover:underline">API reference</Link> · <a href="/openapi.json" className="text-brand hover:underline">OpenAPI</a> · <a href="/postman.json" className="text-brand hover:underline">Postman</a> · <a href="mailto:support@sendletter.app" className="text-brand hover:underline">support@sendletter.app</a>
+          API keys, credit and webhooks. <Link href="/docs" className="text-brand hover:underline">API reference</Link> · <a href="/openapi.json" className="text-brand hover:underline">OpenAPI</a> · <a href="/postman.json" className="text-brand hover:underline">Postman</a> · <a href="mailto:support@sendletter.app" className="text-brand hover:underline">support@sendletter.app</a>
         </p>
       </div>
 
@@ -111,7 +105,7 @@ export function DevelopersClient(p: Props) {
       <Card title="API keys" hint="A test key validates and prices letters, sends webhooks for test letters, and mails and bills nothing. Start with it.">
         {!p.hasCard && (
           <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
-            A live key needs a card on file. <Link href="/profile" className="underline font-semibold">Add one on your profile.</Link> Your first live letter is charged when you send it.
+            A live key needs a card on file. <Link href="/account/profile" className="underline font-semibold">Add one on your profile.</Link> Your first live letter is charged when you send it.
           </p>
         )}
         {([["Test key", "test", p.testKey], ["Live key", "live", p.liveKey]] as const).map(([label, mode, k]) => (
@@ -136,21 +130,18 @@ export function DevelopersClient(p: Props) {
         <p className="text-xs text-gray-500 mt-3"><Link href="/blog/api-volume-pricing" className="text-brand hover:underline">See the rate table and calculator</Link></p>
       </Card>
 
-      <Card title="Daily spending limit" hint="The most your keys can spend in a day (Toronto time). A letter that would go over is refused with a 429, so a bug in your code cannot run up a bill.">
+      <Card title="Credit" hint="Letters are billed to your card as you go: when unbilled letters reach your credit limit your card is charged, and what is left is charged on the 1st of the month. After each charge your limit grows by 15%, up to $1,000. If a charge fails, new letters are refused until you fix your card.">
         <div className="mb-3">
-          <div className="flex justify-between text-xs text-gray-500 mb-1"><span>Spent today: {money(p.limits.spentCents)}</span><span>Limit: {money(p.limits.limitCents)}</span></div>
-          <div className="h-2 rounded-full bg-gray-100 overflow-hidden"><div className={`h-full ${pct >= 90 ? "bg-red-500" : "bg-brand"}`} style={{ width: `${pct}%` }} /></div>
+          <div className="flex justify-between text-xs text-gray-500 mb-1"><span>Not yet charged: {money(p.credit.outstandingCents)}</span><span>Credit limit: {money(p.credit.limitCents)}</span></div>
+          <div className="h-2 rounded-full bg-gray-100 overflow-hidden"><div className={`h-full ${pct >= 90 ? "bg-amber-500" : "bg-brand"}`} style={{ width: `${pct}%` }} /></div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-gray-600">$</span>
-          <input value={limitInput} onChange={(e) => setLimitInput(e.target.value)} inputMode="decimal" className="input input-sm w-32" aria-label="Daily limit in dollars" />
-          <button disabled={busy !== null} onClick={saveLimit} className="text-sm font-semibold bg-gray-900 text-white rounded-lg px-4 py-2 disabled:opacity-50">Save limit</button>
-          <span className="text-xs text-gray-500">Approved maximum: {money(p.limits.capCents)} a day</span>
-          <button onClick={() => setShowReq(!showReq)} className="text-sm font-semibold text-brand hover:underline ml-auto">Request a higher maximum</button>
+          <p className="text-xs text-gray-500">Need to send more at once? We can raise your limit, usually within one business day.</p>
+          <button onClick={() => setShowReq(!showReq)} className="text-sm font-semibold text-brand hover:underline ml-auto">Request a higher limit</button>
         </div>
         {showReq && (
           <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-2">
-            <div className="flex items-center gap-2"><span className="text-sm text-gray-600">$</span><input value={req.dollars} onChange={(e) => setReq({ ...req, dollars: e.target.value })} placeholder={`More than ${p.limits.capCents / 100}`} className="input input-sm w-40" aria-label="Requested daily maximum in dollars" /><span className="text-xs text-gray-500">per day</span></div>
+            <div className="flex items-center gap-2"><span className="text-sm text-gray-600">$</span><input value={req.dollars} onChange={(e) => setReq({ ...req, dollars: e.target.value })} placeholder={`More than ${p.credit.limitCents / 100}`} className="input input-sm w-40" aria-label="Requested credit limit in dollars" /><span className="text-xs text-gray-500">credit limit</span></div>
             <input value={req.volume} onChange={(e) => setReq({ ...req, volume: e.target.value })} placeholder="Expected volume, e.g. 2,000 letters a month" className="input input-sm w-full" />
             <textarea value={req.reason} onChange={(e) => setReq({ ...req, reason: e.target.value })} placeholder="What are you sending, and to whom?" rows={3} className="input input-sm w-full" />
             <button disabled={busy !== null} onClick={sendReq} className="text-sm font-semibold bg-brand text-white rounded-lg px-4 py-2 disabled:opacity-50">Send request</button>

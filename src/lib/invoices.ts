@@ -2,9 +2,11 @@
 //
 //  - A customer's first order is charged up front, on its own invoice, before the
 //    letter is accepted. A card that will not pay is found out on letter one.
-//  - After that, usage is invoiced monthly: on the first of each month, everything
-//    from earlier months that is still unbilled goes onto one invoice and one
-//    charge, so the $0.30 fixed card fee is paid once a month, not per letter.
+//  - After that, usage runs on a rolling credit (see lib/credit.ts): when the next
+//    letter would take unbilled usage over the account's credit limit, everything owed
+//    is charged first ("threshold" invoice). Whatever is left on the first of the month
+//    is invoiced then ("monthly"), so the $0.30 fixed card fee is paid per charge, not
+//    per letter.
 //
 // A charge is claimed, then made, then recorded:
 //   1. claim: stamp the usage rows with the new invoice id, only where none is set,
@@ -17,6 +19,7 @@ import { getDb } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
 import { torontoMonthStart } from "@/lib/api-limits";
 import { sendPaidInvoiceEmails } from "@/lib/invoice-mail";
+import { growCreditAfterCharge } from "@/lib/credit";
 import { ADDRESS_COLUMNS, addressFromRow, seedBillingAddressFromCard } from "@/lib/billing-address";
 import { sumTax, taxCollecting, taxForLine, taxProvince, totalsByCode, type TaxLine } from "@/lib/tax";
 
@@ -30,7 +33,7 @@ export type ChargeResult =
 export async function chargeUsage(opts: {
   accountId: string;
   usageIds: string[];
-  kind: "first_order" | "monthly";
+  kind: "first_order" | "threshold" | "monthly";
   periodStart?: Date;
   periodEnd?: Date;
 }): Promise<ChargeResult> {
@@ -139,6 +142,7 @@ export async function chargeUsage(opts: {
   }
   // We send our own invoice (link + PDF); Stripe's receipt email is not used. Never throws.
   await sendPaidInvoiceEmails(inv.id);
+  if (opts.kind !== "first_order") await growCreditAfterCharge(opts.accountId, subtotal);
   return { ok: true, invoiceId: inv.id, totalCents: total };
 }
 

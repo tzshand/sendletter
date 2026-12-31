@@ -52,7 +52,7 @@ export default async function InvoicesPage() {
               <tr key={String(i.id)} className="border-b border-gray-100 last:border-0">
                 <td className="px-4 py-3 font-semibold"><Link href={`/account/invoices/${i.id}`} className="hover:underline">{invoiceNumber(Number(i.seq), String(i.created_at))}</Link></td>
                 <td className="px-4 py-3 text-gray-600">{new Date(String(i.created_at)).toLocaleDateString("en-CA", { dateStyle: "medium" })}</td>
-                <td className="px-4 py-3 text-gray-600">{i.kind === "first_order" ? "First order" : "Monthly"}</td>
+                <td className="px-4 py-3 text-gray-600">{i.kind === "first_order" ? "First order" : i.kind === "threshold" ? "Credit limit reached" : "Month end"}</td>
                 <td className="px-4 py-3 text-gray-600">{String(i.letters)}</td>
                 <td className="px-4 py-3">{money(Number(i.total_cents))}</td>
                 <td className="px-4 py-3"><span className={`inline-block text-xs font-semibold border rounded-full px-2 py-0.5 ${BADGE[String(i.status)] ?? BADGE.open}`}>{String(i.status)}</span></td>

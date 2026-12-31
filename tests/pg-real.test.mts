@@ -135,16 +135,18 @@ t("idempotency: a request older than 7 days is treated as new", async () => {
   assert.equal(await count("sendletter_idempotency"), 1, "the expired record was replaced");
 });
 
-t("limits: concurrent letters cannot jointly overrun the daily limit", async () => {
+t("credit: concurrent letters never run unbilled usage past the credit limit, and every letter is billed exactly once", async () => {
   await reset();
-  await q("update sendletter_accounts set daily_spend_limit_cents = 500"); // two $2.48 letters fit, a third does not
+  await q("update sendletter_accounts set credit_limit_cents = 500"); // two $2.48 letters fit under it
   const results = await Promise.all(Array.from({ length: 8 }, (_, i) => send.POST(post(draft({}, `R${i}`)))));
-  const ok = results.filter((r) => r.status === 200).length;
-  const limited = results.filter((r) => r.status === 429).length;
-  assert.equal(ok + limited, 8);
-  const spent = Number((await q("select coalesce(sum(amount_cents),0)::int as s from sendletter_api_usage where voided_at is null"))[0].s);
-  assert.ok(spent <= 500, `spent ${spent} against a 500 limit (${ok} accepted)`);
-  assert.equal(ok, 2);
+  assert.deepEqual(results.map((r) => r.status), Array(8).fill(200), await results[0].clone().text());
+  const unbilled = Number((await q("select coalesce(sum(amount_cents),0)::int as s from sendletter_api_usage where voided_at is null and not billed"))[0].s);
+  const billed = Number((await q("select coalesce(sum(amount_cents),0)::int as s from sendletter_api_usage where voided_at is null and billed"))[0].s);
+  assert.ok(unbilled <= 500, `${unbilled} unbilled against a 500 limit`);
+  assert.ok(billed > 0, "the card was charged along the way");
+  const paid = Number((await q("select coalesce(sum(subtotal_cents),0)::int as s from sendletter_invoices where kind = 'threshold' and status = 'paid'"))[0].s);
+  assert.equal(paid, billed, "every billed letter is on exactly one paid invoice");
+  assert.ok(Number((await q("select credit_limit_cents from sendletter_accounts"))[0].credit_limit_cents) > 500, "the limit grew");
 });
 
 t("volume: the window counts the last 30 days of real timestamps and ignores voided rows", async () => {
@@ -184,7 +186,9 @@ t("batch: 25 letters, one bad, on a real database: priced in order, billed once,
   assert.equal(again.replayed, 24);
   assert.equal(again.created, 0);
   assert.equal(await count("sendletter_api_usage"), 24, "nothing duplicated");
-  assert.equal(resend.sent.length, 24);
+  assert.equal(resend.sent.filter((m) => String((m as { subject?: string }).subject).startsWith("API Order")).length, 24, "one order email each (invoice receipts for the credit charges are extra)");
+  // 24 letters run past the $50 credit limit, so the card was charged along the way: each letter on one paid invoice, once.
+  assert.equal(Number((await q("select coalesce(sum(subtotal_cents),0)::int s from sendletter_invoices where kind = 'threshold' and status = 'paid'"))[0].s), Number((await q("select coalesce(sum(amount_cents),0)::int s from sendletter_api_usage where billed"))[0].s));
 });
 
 t("cancel: a cancelled paid letter is voided and refunded; DELETE and 'mark printed' racing leave exactly one outcome", async () => {
@@ -368,6 +372,7 @@ t("quote: public quotes and key-based quotes agree with what a real send is char
 
 t("money: over 45 random letters with cancellations, the invoice, the Stripe charge, its lines and the usage rows agree to the cent", async () => {
   await reset();
+  await q("update sendletter_accounts set credit_limit_cents = 100000000"); // this test is about one invoice's arithmetic: keep the credit limit out of the way
   const { PDFDocument } = await import("pdf-lib");
   const pdfOf = async (n: number) => { const d = await PDFDocument.create(); for (let i = 0; i < n; i++) d.addPage([612, 792]); return Buffer.from(await d.save()).toString("base64"); };
   let seed = 424242;

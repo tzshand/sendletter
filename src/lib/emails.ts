@@ -28,7 +28,7 @@ export type InvoiceEmailData = {
   id: string;
   number: string;
   date: string;
-  kind: "first_order" | "monthly";
+  kind: "first_order" | "threshold" | "monthly";
   letters: number;
   /** What was charged: subtotal + tax. */
   totalCents: number;
@@ -83,7 +83,7 @@ export function welcomeEmail(): { subject: string; html: string } {
 <p>At the floor, a one-page black-and-white letter costs as little as <strong>$1.69</strong> all in, stamp included.</p>
 <h2 style="font-size:17px;margin:22px 0 6px 0;">How you are billed</h2>
 <p>This first letter was charged up front. From here your letters are added up and billed once a month, so you pay card fees once, not per letter. You will get an invoice by email each time, with a PDF attached, and every invoice and order is in your account.</p>
-${button(`${SITE}/account/developers`, "Open your developer account")}
+${button(`${SITE}/account/api`, "Open your developer account")}
 <p style="font-size:13px;color:#6b7280;">Want to try things without spending anything? Test keys (<code>sl_test_</code>) simulate letters and webhooks for free. Questions? Reply to this email or write to <a href="mailto:support@sendletter.app" style="color:${BRAND};">support@sendletter.app</a>.</p>`;
   return { subject: "Welcome to sendletter: your first letter is on its way", html: layout("Thanks for sending your first letter. Here is how the volume discount works.", body) };
 }

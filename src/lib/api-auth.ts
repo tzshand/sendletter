@@ -52,7 +52,7 @@ export async function validateApiKey(req: Request): Promise<ApiCaller> {
       .eq("id", data.account_id)
       .single();
     if (!account?.has_payment_method) {
-      throw new ApiAuthError(402, "No payment method on file. Add a card at https://sendletter.app/account/developers", "payment_method_required");
+      throw new ApiAuthError(402, "No payment method on file. Add a card at https://sendletter.app/account/profile", "payment_method_required");
     }
   }
 

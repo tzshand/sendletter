@@ -74,7 +74,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <div className="text-xs text-gray-500 space-y-1 border-t border-gray-100 pt-4">
           <p>{inv.letters} letter{inv.letters === 1 ? "" : "s"}. Postage is included at cost.{inv.tax_collected ? "" : ` ${TAX_NOTE_UNREGISTERED}`}</p>
           {inv.paid_at && <p>Paid {new Date(inv.paid_at).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })} by card{inv.stripe_payment_intent_id ? ` (reference ${inv.stripe_payment_intent_id})` : ""}.</p>}
-          {inv.status === "failed" && <p className="text-red-700">The charge failed{inv.error_message ? `: ${inv.error_message}` : ""}. These letters will be retried on the next billing run; update your card on your <Link href="/profile" className="underline">profile</Link>.</p>}
+          {inv.status === "failed" && <p className="text-red-700">The charge failed{inv.error_message ? `: ${inv.error_message}` : ""}. These letters will be retried on the next billing run; update your card on your <Link href="/account/profile" className="underline">profile</Link>.</p>}
         </div>
       </article>
     </div>

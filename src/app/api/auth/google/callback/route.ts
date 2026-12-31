@@ -124,7 +124,7 @@ export async function GET(req: NextRequest) {
     // Create session and redirect
     await createSession(account.id, account.email);
 
-    const response = NextResponse.redirect(new URL("/profile", origin));
+    const response = NextResponse.redirect(new URL("/account/profile", origin));
     // Clear the state cookie
     response.cookies.delete("google_oauth_state");
     return response;
