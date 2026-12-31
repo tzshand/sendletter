@@ -12,6 +12,9 @@
 //
 // `setResponder` is kept for tests that want to script the driver directly.
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+// node-postgres's own parameter encoder (JS array -> Postgres ARRAY literal, object -> JSON, ...).
+const prepareValue = createRequire(import.meta.url)("../../node_modules/pg/lib/utils.js").prepareValue as (v: unknown) => unknown;
 
 export const queries: { text: string; params: unknown[] }[] = [];
 type Row = Record<string, unknown>;
@@ -145,7 +148,7 @@ export class Pool {
     const real = backend();
     if (real) {
       if (text.length > 3000) { await real.exec(text); return { rows: [], rowCount: 0 }; } // the schema migration
-      const r = await real.query(text, params);
+      const r = await real.query(text, params.map((v) => (v === null || v === undefined ? null : prepareValue(v)))); // as node-postgres would send them
       return { rows: r.rows, rowCount: r.rows.length };
     }
     if (text.length > 3000) return { rows: [], rowCount: 0 }; // the schema migration
