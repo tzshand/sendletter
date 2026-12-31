@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 export type AdminAccount = {
   id: string; email: string; createdAt: string; hasCard: boolean; limitCents: number; outstandingCents: number;
   letters30: number; lifetimeCents: number; atCeiling: boolean;
+  failedCharges: number; lastFailAt: string; lastFailError: string;
 };
 export type AdminRequest = { id: string; accountId: string; email: string; requestedCents: number; limitCents: number; volume: string; reason: string; createdAt: string };
 
@@ -61,7 +62,7 @@ export function AdminClient({ accounts, requests }: { accounts: AdminAccount[]; 
           <table className="w-full text-sm min-w-[860px]">
             <thead>
               <tr className="text-left text-xs uppercase tracking-wide text-gray-500 border-b border-gray-200">
-                {["Account", "Joined", "Card", "Not yet charged", "Credit limit", "Letters (30d)", "Billed to date"].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}
+                {["Account", "Joined", "Card", "Not yet charged", "Credit limit", "Letters (30d)", "Billed to date", "Failed attempts"].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -83,6 +84,15 @@ export function AdminClient({ accounts, requests }: { accounts: AdminAccount[]; 
                   </td>
                   <td className="px-4 py-3">{a.letters30}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{money(a.lifetimeCents)}</td>
+                  <td className="px-4 py-3 max-w-[260px]">
+                    {a.failedCharges === 0 ? <span className="text-gray-300">-</span> : (
+                      <div>
+                        <span className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5">{a.failedCharges} failed</span>
+                        <div className="text-[11px] text-gray-500 mt-1">last {day(a.lastFailAt)}</div>
+                        {a.lastFailError && <div className="text-[11px] text-gray-500 break-words">{a.lastFailError.slice(0, 160)}</div>}
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

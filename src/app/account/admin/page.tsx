@@ -59,7 +59,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const [{ data: accts }, { data: usage }, { data: invs }, { data: reqs }, { data: orders }] = await Promise.all([
     db.from("sendletter_accounts").select("id, email, created_at, has_payment_method, credit_limit_cents").order("created_at", { ascending: false }).limit(500),
     db.from("sendletter_api_usage").select("account_id, amount_cents, billed, voided_at, created_at").isNull("voided_at").limit(20000),
-    db.from("sendletter_invoices").select("account_id, status, total_cents, created_at").limit(5000),
+    db.from("sendletter_invoices").select("account_id, status, total_cents, created_at, error_message").limit(5000),
     db.from("sendletter_limit_requests").select("id, account_id, requested_daily_cents, expected_volume, reason, created_at").eq("status", "open").order("created_at", { ascending: false }).limit(50),
     db.from("sendletter_orders")
       .select("id, created_at, status, livemode, printed_at, mailed_at, cancelled_at, customer_email, api_account_id, to_name, to_city, to_province, page_count, letter_size, colour, amount_cents, print_files, mailings")
@@ -73,16 +73,23 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     if (String(u.created_at) >= since30) letters30.set(u.account_id, (letters30.get(u.account_id) ?? 0) + 1);
   }
   const billed = new Map<string, number>();
+  const failures = new Map<string, { count: number; lastAt: string; lastError: string }>();
   let failed30 = 0;
-  for (const i of (invs ?? []) as { account_id: string; status: string; total_cents: number; created_at: string }[]) {
+  for (const i of (invs ?? []) as { account_id: string; status: string; total_cents: number; created_at: string; error_message: string | null }[]) {
     if (i.status === "paid") billed.set(i.account_id, (billed.get(i.account_id) ?? 0) + i.total_cents);
-    if (i.status === "failed" && String(i.created_at) >= since30) failed30++;
+    if (i.status === "failed") {
+      if (String(i.created_at) >= since30) failed30++;
+      const f = failures.get(i.account_id) ?? { count: 0, lastAt: "", lastError: "" };
+      f.count++;
+      if (String(i.created_at) >= f.lastAt) { f.lastAt = String(i.created_at); f.lastError = String(i.error_message ?? ""); }
+      failures.set(i.account_id, f);
+    }
   }
   const email = new Map(((accts ?? []) as { id: string; email: string }[]).map((a) => [a.id, a.email]));
 
   const accounts: AdminAccount[] = ((accts ?? []) as Row[]).map((a) => {
     const id = String(a.id), limit = Number(a.credit_limit_cents ?? START_CREDIT_CENTS);
-    return { id, email: String(a.email ?? ""), createdAt: String(a.created_at), hasCard: Boolean(a.has_payment_method), limitCents: limit, outstandingCents: outstanding.get(id) ?? 0, letters30: letters30.get(id) ?? 0, lifetimeCents: billed.get(id) ?? 0, atCeiling: limit >= AUTO_CREDIT_CEILING_CENTS };
+    return { id, email: String(a.email ?? ""), createdAt: String(a.created_at), hasCard: Boolean(a.has_payment_method), limitCents: limit, outstandingCents: outstanding.get(id) ?? 0, letters30: letters30.get(id) ?? 0, lifetimeCents: billed.get(id) ?? 0, failedCharges: failures.get(id)?.count ?? 0, lastFailAt: failures.get(id)?.lastAt ?? "", lastFailError: failures.get(id)?.lastError ?? "", atCeiling: limit >= AUTO_CREDIT_CEILING_CENTS };
   });
   const requests: AdminRequest[] = ((reqs ?? []) as Row[]).map((r) => ({
     id: String(r.id), accountId: String(r.account_id), email: email.get(String(r.account_id)) ?? "", requestedCents: Number(r.requested_daily_cents),
