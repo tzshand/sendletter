@@ -9,7 +9,7 @@
 
 import type { Pool } from "pg";
 
-const SCHEMA_SQL = `
+export const SCHEMA_SQL = `
 create table if not exists sendletter_accounts (
   id uuid primary key default gen_random_uuid(),
   email text unique not null,
@@ -169,6 +169,15 @@ alter table sendletter_orders add column if not exists pricing_version text;
 alter table sendletter_orders add column if not exists from_lines text;
 -- Where the print-ready PDFs for this order live in the project files store.
 alter table sendletter_orders add column if not exists print_files text;
+-- When an API order was listed in the daily report email (null: not yet). Orders that existed when
+-- the column was added were already emailed one by one, so they start out reported.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_name = 'sendletter_orders' and column_name = 'reported_at') then
+    alter table sendletter_orders add column reported_at timestamptz;
+    update sendletter_orders set reported_at = created_at;
+  end if;
+end $$;
+create index if not exists idx_sendletter_orders_unreported on sendletter_orders(created_at) where reported_at is null;
 alter table sendletter_api_usage add column if not exists price_breakdown jsonb;
 
 -- API v2 (2026-11): test keys, delivery status, cancellation, idempotency,

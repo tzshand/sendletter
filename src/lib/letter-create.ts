@@ -7,23 +7,15 @@ import { chargeUsage } from "@/lib/invoices";
 import { emitEvent } from "@/lib/webhooks";
 import { serializeLetter, type Warning } from "@/lib/letters";
 import { checkCanadianAddress } from "@/lib/address-checks";
-import { fulfilUrl } from "@/lib/fulfil-links";
 import { getDb } from "@/lib/db";
-import { quote, PricingError, RATES, MAX_PAGES, MAX_FILE_BYTES, SIZE_LABELS, type LetterSize, type PagePricing } from "@/lib/pricing";
+import { quote, PricingError, RATES, MAX_PAGES, MAX_FILE_BYTES, type LetterSize, type PagePricing } from "@/lib/pricing";
 import { priceDocument, priceTypeset } from "@/lib/page-ink";
-import { Resend } from "resend";
 import { escapeHtml, stripControl, sanitizeCss, sanitizeLetterHtml, LETTER_CSP } from "@/lib/sanitize";
 import { safeFileName } from "@/lib/order-files";
 import { putDraftFile } from "@/lib/draft-store";
 import { buildPrintFiles, countPdfPages } from "@/lib/print-pdf";
 import { AddressError, fromLines as fromLinesOf, toLines as toLinesOf, parseFrom } from "@/lib/address";
-import { fulfilmentHtml } from "@/lib/fulfilment";
-import { sendChecked } from "@/lib/mail";
-import { fileUrl } from "@/lib/file-links";
 import { generateLetterPdf } from "@/lib/generatePdf";
-
-const INTERNAL_EMAIL = "colinh.shand@gmail.com";
-const ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://sendletter.app";
 
 type Address = {
   name: string;
@@ -660,43 +652,8 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
       console.error(`API send: could not stage files for order ${order.id} (emailing what we have):`, e instanceof Error ? e.message : e);
     }
 
-    // Send internal fulfillment email
-    try {
-      const resendKey = process.env.RESEND_API_KEY;
-      if (livemode && resendKey) {
-        const resend = new Resend(resendKey);
-        const files = stored.map((f) => ({ label: f.label, url: fileUrl(ORIGIN, order.id, f.name) }));
-        const eh = escapeHtml;
-        const msg = {
-          from: "sendletter <noreply@sendletter.app>",
-          to: INTERNAL_EMAIL,
-          subject: `API Order: ${toAddr.name} in ${toAddr.city}, ${toAddr.province} — $${(amountCents / 100).toFixed(2)}`.replace(/[\r\n]+/g, " "),
-          html: `<h2>New API Order</h2>
-<p><strong>Order ID:</strong> ${order.id}</p>
-<p><strong>Mode:</strong> ${eh(mode)}${mode === "formatted" && givenPages === undefined ? " &mdash; page count is an ESTIMATE (no page_count sent): check it when printing" : ""}</p>
-<p><strong>Size:</strong> ${eh(SIZE_LABELS[size])}</p>
-<p><strong>From:</strong> ${eh(fromL.join(", "))}</p>
-<p><strong>To:</strong> ${eh(toL.join(", "))}</p>
-${fulfilmentHtml({
-  q,
-  from: fromL,
-  to: toL,
-  stagedPath: stored.length ? `drafts/${order.id}/` : undefined,
-  printFiles: printFiles.map((f) => f.name),
-  files,
-  links: { printed: fulfilUrl(ORIGIN, order.id, "printed"), mailed: fulfilUrl(ORIGIN, order.id, "mailed") },
-})}`,
-        };
-        try {
-          await sendChecked(resend, msg);
-        } catch (e) {
-          console.error("API send: owner email failed, retrying:", e instanceof Error ? e.message : e);
-          await sendChecked(resend, msg);
-        }
-      }
-    } catch (e) {
-      console.error("Internal email failed (non-blocking):", e);
-    }
+    // No email per letter: the order is listed in the 6 pm daily report (lib/daily-report.ts), which
+    // lists every order whose reported_at is still null, with links to the files staged above.
 
     const { data: row } = await db.from("sendletter_orders").select("*").eq("id", order.id).single();
     const full = row ?? { id: order.id, created_at: new Date().toISOString(), status: "pending", livemode, letter_mode: mode, letter_size, page_count: pages, amount_cents: amountCents, price_breakdown: q };

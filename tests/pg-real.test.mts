@@ -121,7 +121,8 @@ t("idempotency: six identical requests sent at once make exactly one letter", as
   assert.ok(statuses.every((s) => s === 200 || s === 409), `statuses ${statuses}`);
   assert.equal(await count("sendletter_orders", "api_account_id = $1 and livemode", [ACCT]), 1, "one order");
   assert.equal(await count("sendletter_api_usage"), 1, "billed once");
-  assert.equal(resend.sent.length, 1, "printed once");
+  assert.equal(resend.sent.length, 0, "no email per letter");
+  assert.equal((await (await import("../src/lib/daily-report.ts")).buildDailyReport())!.count, 1, "listed once in the daily report");
   // a retry after the dust settles replays the same letter
   const replay = await send.POST(post(draft(), LIVE, { "idempotency-key": "race-1" }));
   assert.equal(replay.status, 200);
@@ -189,7 +190,8 @@ t("batch: 25 letters, one bad, on a real database: priced in order, billed once,
   assert.equal(again.replayed, 24);
   assert.equal(again.created, 0);
   assert.equal(await count("sendletter_api_usage"), 24, "nothing duplicated");
-  assert.equal(resend.sent.filter((m) => String((m as { subject?: string }).subject).startsWith("API Order")).length, 24, "one order email each (invoice receipts for the credit charges are extra)");
+  assert.equal(resend.sent.filter((m) => String((m as { subject?: string }).subject).startsWith("API Order")).length, 0, "no email per order");
+  assert.equal((await (await import("../src/lib/daily-report.ts")).buildDailyReport())!.count, 24, "all 24 are in the daily report (invoice receipts for the credit charges are separate)");
   // 24 letters run past the $50 credit limit, so the card was charged along the way: each letter on one paid invoice, once.
   assert.equal(Number((await q("select coalesce(sum(subtotal_cents),0)::int s from sendletter_invoices where kind = 'threshold' and status = 'paid'"))[0].s), Number((await q("select coalesce(sum(amount_cents),0)::int s from sendletter_api_usage where billed"))[0].s));
 });
@@ -304,10 +306,13 @@ t("data: hostile and unusual text is stored and read back intact, and never brea
   assert.equal(await count("sendletter_orders"), 1, "the table is still there");
   assert.deepEqual((await q("select metadata from sendletter_orders"))[0].metadata, { note: nasty });
   // HTML in the recipient name must not reach the fulfilment email unescaped
-  const html = resend.sent[0].html;
+  const { runDailyReport } = await import("../src/lib/daily-report.ts");
+  await runDailyReport();
+  const html = resend.sent.at(-1)!.html;
   assert.equal(html.includes("<script"), false);
   const xss = await send.POST(post(draft({}, "<script>alert(1)</script>")));
   assert.equal(xss.status, 200);
+  await runDailyReport();
   assert.equal(resend.sent.at(-1)!.html.includes("<script>alert(1)</script>"), false, "escaped in the email");
 });
 
@@ -409,4 +414,26 @@ t("money: over 45 random letters with cancellations, the invoice, the Stripe cha
   assert.equal(billed, expected, "usage marked billed sums to the invoice");
   assert.equal(await count("sendletter_api_usage", "voided_at is not null"), cancelled.size, "cancelled letters are voided, not billed");
   assert.equal(Number(inv.letters), made.length - cancelled.size);
+});
+
+t("daily report: the migration marks old orders reported once, new orders start unreported, and the report query works in real SQL", async () => {
+  await reset();
+  const { SCHEMA_SQL } = await import("../src/lib/migrate.ts");
+  const { runDailyReport } = await import("../src/lib/daily-report.ts");
+  // An old database: the column does not exist and an order is already in it.
+  await real.exec("drop index if exists idx_sendletter_orders_unreported; alter table sendletter_orders drop column reported_at");
+  await q("insert into sendletter_orders (id, customer_email, letter_mode, amount_cents, from_name, from_line1, from_city, to_name, to_line1, to_city, livemode, api_account_id, created_at) values ('44444444-4444-4444-8444-444444444444', '', 'draft', 298, 'S', '1 Main', 'Toronto', 'Old One', '1 Main', 'Ottawa', true, $1, now() - interval '2 days')", [ACCT]);
+  await real.exec(SCHEMA_SQL);
+  assert.ok((await q("select reported_at from sendletter_orders where id = '44444444-4444-4444-8444-444444444444'"))[0].reported_at, "the old order is marked reported");
+  await real.exec(SCHEMA_SQL); // running it again changes nothing
+  // A new order after the migration is unreported; the report lists only it, then marks it.
+  await send.POST(post(draft({}, "New One")));
+  assert.equal(await count("sendletter_orders", "reported_at is null and livemode"), 1);
+  const out = await runDailyReport();
+  assert.equal(out.sent, true);
+  assert.equal(out.orders, 1);
+  assert.match(resend.sent.at(-1)!.html, /New One/);
+  assert.doesNotMatch(resend.sent.at(-1)!.html, /Old One/);
+  assert.equal(await count("sendletter_orders", "reported_at is null and livemode"), 0);
+  assert.equal((await runDailyReport()).sent, false);
 });

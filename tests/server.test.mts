@@ -33,6 +33,11 @@ const webhookTestRoute = await import("../src/app/api/v1/webhooks/[id]/test/rout
 const quoteRoute = await import("../src/app/api/v1/quote/route.ts");
 const pricingRoute = await import("../src/app/api/v1/pricing/route.ts");
 const fulfil = await import("../src/app/api/fulfil/route.ts");
+const dailyReport = await import("../src/lib/daily-report.ts");
+const dailyReportRoute = await import("../src/app/api/cron/daily-report/route.ts");
+/** Run the 6 pm report and return the email it sent (undefined: it sent nothing). */
+async function reportNow() { const before = resend.sent.length; await dailyReport.runDailyReport(); return resend.sent.length > before ? resend.sent.at(-1) : undefined; }
+const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 const bill = await import("../src/app/api/cron/bill/route.ts");
 const webhookCron = await import("../src/app/api/cron/webhooks/route.ts");
 const purge = await import("../src/app/api/cron/purge-drafts/route.ts");
@@ -94,7 +99,7 @@ function setup({ firstOrder = false }: { firstOrder?: boolean } = {}) {
   ]);
   if (!firstOrder) {
     // An established customer: an earlier letter, and something already paid.
-    pg.seed("sendletter_orders", [{ id: "00000000-0000-4000-8000-000000000001", api_account_id: ACCT, livemode: true, status: "mailed", customer_email: "", to_name: "Earlier", to_city: "Ottawa", amount_cents: 300 }]);
+    pg.seed("sendletter_orders", [{ id: "00000000-0000-4000-8000-000000000001", api_account_id: ACCT, livemode: true, status: "mailed", customer_email: "", to_name: "Earlier", to_city: "Ottawa", amount_cents: 300, reported_at: daysAgo(1) }]);
     pg.seed("sendletter_invoices", [{ account_id: ACCT, kind: "first_order", status: "paid", letters: 1, total_cents: 300 }]);
   }
 }
@@ -135,13 +140,14 @@ test("send: a one-page draft is priced by the shared quote and recorded in full"
   assert.equal(col(usageInsert(), "mailings"), 1);
 });
 
-test("send: the fulfilment email links the print-ready PDF, says how many stamps, and carries the status links", async () => {
+test("send: no email per letter; the daily report links the print-ready PDF, says how many stamps, and carries the status links", async () => {
   setup();
   await send.POST(post(draft()));
-  assert.equal(resend.sent.length, 1);
-  const mail = resend.sent[0];
-  assert.match(mail.html, /Print &amp; stamp/);
-  assert.match(mail.html, /1 &times; \$1\.24 stamp/);
+  assert.equal(resend.sent.length, 0, "nothing is emailed when a letter is sent");
+  const mail = (await reportNow())!;
+  assert.match(mail.subject, /^API orders: 1 to print/);
+  assert.match(mail.html, /B&amp;W · double-sided/);
+  assert.match(mail.html, /1 stamp/);
   assert.match(mail.html, /api\/fulfil\?o=[^"]+&amp;a=printed/);
   assert.match(mail.html, /api\/fulfil\?o=[^"]+&amp;a=mailed/);
   assert.equal(mail.attachments, undefined, "files are linked, not attached");
@@ -234,7 +240,7 @@ test("send: formatted HTML uses the caller's page_count, else a conservative est
   const html = Array.from({ length: 120 }, (_, i) => `<p>Paragraph ${i + 1} of a long formatted letter that runs onto several pages.</p>`).join("");
   const est = await (await send.POST(post({ ...base, mode: "formatted", html }))).json();
   assert.ok(est.pages >= 2);
-  assert.match(resend.sent[0].html, /ESTIMATE/);
+  assert.match((await reportNow())!.html, /check the page count when printing/);
   const given = await (await send.POST(post({ ...base, mode: "formatted", html, page_count: 5 }))).json();
   assert.equal(given.pages, 5);
 });
@@ -244,7 +250,6 @@ test("send: a free-form (international) return address is accepted and kept", as
   const res = await send.POST(post({ to: addr("Recipient"), from: { lines: ["Ana García", "Calle 17 #4-77", "Bogotá", "Colombia"] }, mode: "draft", letter: { body: "Hola." } }));
   assert.equal(res.status, 200);
   assert.equal(col(orderInsert(), "from_lines"), "Ana García\nCalle 17 #4-77\nBogotá\nColombia");
-  assert.match(resend.sent[0].html, /Calle 17 #4-77/);
 });
 
 test("send: bad input is refused before anything is stored", async () => {
@@ -363,7 +368,8 @@ test("idempotency: the same key and request mails one letter and replays the res
   assert.equal((await a.json()).id, (await b.json()).id);
   assert.equal(pg.rows("sendletter_orders").filter((o) => o.livemode === true && o.to_name === "Recipient").length, 1, "one order");
   assert.equal(pg.rows("sendletter_api_usage").length, 1, "billed once");
-  assert.equal(resend.sent.length, 1, "printed once");
+  assert.equal(resend.sent.length, 0);
+  assert.equal(count((await reportNow())!.html, /mark printed/g), 1, "listed once");
 });
 
 test("idempotency: key order in the JSON does not matter, but a different request does", async () => {
@@ -823,7 +829,8 @@ test("batch: many letters in one request count as one against the rate limit, an
   const fees = j.results.map((r: { letter: { price: { lines: { total_cents: number }[] } } }) => r.letter.price.lines[0].total_cents);
   assert.deepEqual(fees, [volumeBaseCents(1), volumeBaseCents(2), volumeBaseCents(3)], "each letter is priced after the ones before it");
   assert.equal(pg.rows("sendletter_api_usage").length, 3);
-  assert.equal(resend.sent.length, 3);
+  assert.equal(resend.sent.length, 0);
+  assert.equal(count((await reportNow())!.html, /mark printed/g), 3);
 });
 
 test("batch: re-sending the same batch creates nothing twice", async () => {
@@ -834,7 +841,8 @@ test("batch: re-sending the same batch creates nothing twice", async () => {
   assert.equal(again.replayed, 2);
   assert.deepEqual(again.results.map((r: { letter: { id: string } }) => r.letter.id), first.results.map((r: { letter: { id: string } }) => r.letter.id));
   assert.equal(pg.rows("sendletter_api_usage").length, 2, "billed once");
-  assert.equal(resend.sent.length, 2, "printed once");
+  assert.equal(resend.sent.length, 0);
+  assert.equal(count((await reportNow())!.html, /mark printed/g), 2, "listed once");
 });
 
 test("batch: a bad letter fails alone; the rest are still created, and a corrected re-send fills the gap", async () => {
@@ -1342,4 +1350,120 @@ test("flat setting: an uploaded red PDF in colour costs $0.50 a page, no ink lin
   } finally {
     process.env.SENDLETTER_INK_PRICING = "1";
   }
+});
+
+// ── Daily report (6 pm): one email instead of one per order ─────
+
+
+const reportReq = (path: string, key = process.env.CRON_SECRET!) => new Request(`http://x${path}`, { method: "POST", headers: { "x-cron-key": key } });
+
+test("report: no new orders means no email, and a second run right after sends nothing", async () => {
+  setup();
+  assert.equal(await reportNow(), undefined);
+  await send.POST(post(draft()));
+  assert.ok(await reportNow());
+  assert.equal(await reportNow(), undefined, "already reported");
+  assert.equal(resend.sent.length, 1);
+});
+
+test("report: orders from before the report feature are not listed, new ones appear tomorrow", async () => {
+  setup(); // the seeded earlier order is already reported
+  assert.equal(await reportNow(), undefined);
+  await send.POST(post(draft({ to: addr("Tomorrow's") })));
+  const mail = (await reportNow())!;
+  assert.match(mail.html, /Tomorrow&#39;s|Tomorrow's/);
+  assert.doesNotMatch(mail.html, /Earlier/);
+  for (const o of pg.rows("sendletter_orders").filter((o) => o.livemode === true)) assert.ok(o.reported_at, "everything is marked reported");
+});
+
+test("report: one email per day covers many orders from several customers, grouped by customer, with totals", async () => {
+  setup();
+  pg.seed("sendletter_accounts", [{ id: "acct-2", email: "other@example.com", has_payment_method: true, stripe_customer_id: "cus_2" }]);
+  for (let i = 0; i < 5; i++) await send.POST(post(draft({ to: addr(`R${i}`) }), LIVE, { "idempotency-key": `k${i}` }));
+  pg.seed("sendletter_orders", [{ id: "11111111-1111-4111-8111-111111111111", api_account_id: "acct-2", livemode: true, status: "pending", customer_email: "", to_name: "Other Person", to_city: "Quebec", to_province: "QC", page_count: 2, letter_size: "standard", colour: true, duplex: true, mailings: 1, stamps: 1, amount_cents: 500, created_at: new Date().toISOString() }]);
+  const mail = (await reportNow())!;
+  assert.equal(resend.sent.length, 1, "one email, not six");
+  assert.match(mail.subject, /^API orders: 6 to print/);
+  assert.equal(count(mail.html, /mark printed/g), 6);
+  assert.match(mail.html, /dev@example\.com/);
+  assert.match(mail.html, /other@example\.com/);
+  assert.match(mail.html, /COLOUR · double-sided/);
+  assert.match(mail.html, /2 pages/);
+  assert.equal(mail.to, "colinh.shand@gmail.com");
+});
+
+test("report: test-mode letters and web orders are never listed", async () => {
+  setup();
+  await send.POST(post(draft(), TEST));
+  pg.seed("sendletter_orders", [{ id: "22222222-2222-4222-8222-222222222222", api_account_id: null, livemode: true, status: "pending", customer_email: "web@example.com", to_name: "Web Customer", to_city: "Toronto", amount_cents: 384 }]);
+  assert.equal(await reportNow(), undefined);
+});
+
+test("report: a cancelled order is listed first, marked do-not-print, with no status links", async () => {
+  setup();
+  const a = await (await send.POST(post(draft({ to: addr("Keep") }), LIVE, { "idempotency-key": "a" }))).json();
+  const b = await (await send.POST(post(draft({ to: addr("Scrap") }), LIVE, { "idempotency-key": "b" }))).json();
+  await nextMock.flushAfter();
+  await letterRoute.DELETE(del(`http://x/${b.id}`), ctx(b.id));
+  const mail = (await reportNow())!;
+  assert.match(mail.subject, /1 to print, 1 cancelled/);
+  assert.ok(mail.html.indexOf("CANCELLED: do not print") < mail.html.indexOf(a.id));
+  assert.equal(count(mail.html, /mark printed/g), 1);
+});
+
+test("report: a failed send leaves the orders unreported, so tomorrow's report includes them", async () => {
+  setup();
+  await send.POST(post(draft({ to: addr("Stuck") })));
+  resend.setReject(() => "mail down");
+  await assert.rejects(() => dailyReport.runDailyReport());
+  assert.equal(pg.rows("sendletter_orders").filter((o) => o.livemode === true && o.to_name === "Stuck")[0].reported_at, undefined);
+  resend.setReject(null);
+  const mail = (await reportNow())!;
+  assert.match(mail.html, /Stuck/);
+});
+
+test("report: an order placed while the report was being sent waits for the next one", async () => {
+  setup();
+  await send.POST(post(draft({ to: addr("First") }), LIVE, { "idempotency-key": "f" }));
+  resend.setSender(async () => { await send.POST(post(draft({ to: addr("During") }), LIVE, { "idempotency-key": "d" })); return null; });
+  await reportNow();
+  resend.setSender(null);
+  const next = (await reportNow())!;
+  assert.match(next.html, /During/);
+  assert.doesNotMatch(next.html, /First/);
+});
+
+test("report: more than 60 orders are counted, the first 60 listed, and the rest sent to the admin page", async () => {
+  setup();
+  const rows = Array.from({ length: 75 }, (_, i) => ({ id: `33333333-3333-4333-8333-${String(i).padStart(12, "0")}`, api_account_id: ACCT, livemode: true, status: "pending", customer_email: "", to_name: `Bulk ${i}`, to_city: "Toronto", to_province: "ON", page_count: 1, letter_size: "standard", colour: false, duplex: true, mailings: 1, stamps: 1, amount_cents: 298, created_at: new Date(Date.now() + i).toISOString() }));
+  pg.seed("sendletter_orders", rows);
+  const mail = (await reportNow())!;
+  assert.match(mail.subject, /75 to print/);
+  assert.equal(count(mail.html, /mark printed/g), 60);
+  assert.match(mail.html, /15 more/);
+  assert.ok(mail.html.length < 100_000, `${mail.html.length} bytes stays under Gmail's clipping`);
+  assert.equal(await reportNow(), undefined, "all 75 are reported");
+});
+
+test("report: customer text cannot inject markup or headers", async () => {
+  setup();
+  await send.POST(post(draft({ to: addr("<img src=x onerror=1>\r\nBcc: a@b.c") })));
+  const mail = (await reportNow())!;
+  assert.doesNotMatch(mail.html, /<img src=x/);
+  assert.doesNotMatch(mail.subject, /[\r\n]/);
+});
+
+test("report: the cron route needs the secret, and a dry run sends nothing and reports nothing", async () => {
+  setup();
+  await send.POST(post(draft()));
+  assert.equal((await dailyReportRoute.POST(reportReq("/api/cron/daily-report", "wrong"))).status, 401);
+  const dry = await (await dailyReportRoute.POST(reportReq("/api/cron/daily-report?dry_run=1"))).json();
+  assert.equal(dry.orders, 1);
+  assert.equal(dry.sent, false);
+  assert.equal(resend.sent.length, 0);
+  const real = await (await dailyReportRoute.POST(reportReq("/api/cron/daily-report"))).json();
+  assert.equal(real.sent, true);
+  assert.equal(resend.sent.length, 1);
+  const none = await (await dailyReportRoute.POST(reportReq("/api/cron/daily-report"))).json();
+  assert.deepEqual([none.sent, none.orders], [false, 0]);
 });
