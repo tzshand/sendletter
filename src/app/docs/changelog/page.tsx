@@ -14,8 +14,7 @@ const ENTRIES: { date: string; title: string; items: string[] }[] = [
     title: "Pricing: ink by coverage, a $1.49 mailing fee",
     items: [
       "The API mailing fee is now $1.49 on your first letter and falls to $0.25 by your 100th mailing in any 30 days. Letters as low as $1.74 all in.",
-      "Every printed sheet has a minimum ($0.15 black and white, $0.50 colour). Ink above the minimum is an itemised \"ink\" line in price_breakdown: up to $0.50 a sheet black and white (a typed page is the minimum), and up to $2.50 a sheet for a full page of colour.",
-      "The ink is measured from your PDF. Draft letters (plain text we typeset) are always the minimum. Formatted and .docx letters, which are laid out after you send them, are priced at the assumed $1.49 a colour page and the black and white minimum. POST /api/v1/quote without a file assumes the same.",
+      "Printing is $0.15 a black and white page and $0.50 a colour page.",
     ],
   },
   {

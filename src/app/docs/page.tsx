@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SnowGoose } from "@/components/SnowGoose";
-import { quote, formatCents, RATES, MAX_PAGES, MAX_FILE_BYTES, type LetterSize } from "@/lib/pricing";
+import { quote, formatCents, inkPricingOn, assumedColourCents, RATES, MAX_PAGES, MAX_FILE_BYTES, type LetterSize } from "@/lib/pricing";
 import { VOLUME, volumeTable, API_FROM_ALL_IN_CENTS } from "@/lib/volume";
 import { WEBHOOK_EVENTS, RETRY_DELAYS_MS, MAX_ATTEMPTS } from "@/lib/webhooks";
 import { RATE_LIMIT } from "@/lib/rate-limit";
@@ -207,7 +207,7 @@ export default function DocsPage() {
           rows={[
             ["mode", "string", "Yes", '<code>"draft"</code>, <code>"formatted"</code>, or <code>"upload"</code>'],
             ["letter_size", "string", "No", '<code>"standard"</code> (default), <code>"large"</code>, or <code>"legal"</code>: see <a href="#options" class="text-blue-600">Options</a>'],
-            ["colour", "boolean", "No", `Print in colour (<code>true</code>) or black and white (default <code>false</code>). Every sheet has a minimum (${$(RATES.pageCents.bw)} black and white, ${$(RATES.pageCents.colourMin)} colour) and ink above it is an itemised <code>ink</code> fee: see <a href="#pricing" class="text-blue-600">Pricing</a>. <code>color</code> is accepted too.`],
+            ["colour", "boolean", "No", (inkPricingOn() ? `Print in colour (<code>true</code>) or black and white (default <code>false</code>). Every sheet has a minimum (${$(RATES.pageCents.bw)} black and white, ${$(RATES.pageCents.colourMin)} colour) and ink above it is an itemised <code>ink</code> fee: see <a href="#pricing" class="text-blue-600">Pricing</a>. <code>color</code> is accepted too.` : `Print in colour (<code>true</code>, ${$(assumedColourCents())}/page) or black and white (default <code>false</code>, ${$(RATES.pageCents.bw)}/page). <code>color</code> is accepted too.`)],
             ["duplex", "boolean", "No", "Print double-sided (default <code>true</code>). Same price per page; uses fewer sheets and can lower postage."],
             ["from", "object", "Yes", "Return address (see <a href='#addresses' class='text-blue-600'>Addresses</a>)"],
             ["to", "object", "Yes", "Delivery address — must be in Canada"],
@@ -460,10 +460,17 @@ function verify(secret, header, rawBody) {
           headers={["Item", "Price"]}
           rows={[
             ["Mailing fee (API), per mailing, list price", `${$(RATES.baseCents.api)} (falls to ${$(VOLUME.floorCents)} with volume, see below)`],
-            ["Printing, black and white, minimum per sheet", `${$(RATES.pageCents.bw)} (a typed page)`],
-            ["Ink, black and white, per sheet", `up to ${$(RATES.pageCents.bwMax - RATES.pageCents.bw)} more, by how much of the page is ink (the sheet is ${$(RATES.pageCents.bwMax)} when solid)`],
-            ["Printing, colour, minimum per sheet", `${$(RATES.pageCents.colourMin)} (black, grey and white only)`],
-            ["Ink, colour, per sheet", `up to ${$(RATES.pageCents.colourMax - RATES.pageCents.colourMin)} more, by how much of the page is colour (${$(RATES.pageCents.colourMax)} for a full page of colour)`],
+            ...(inkPricingOn()
+              ? [
+                  ["Printing, black and white, minimum per sheet", `${$(RATES.pageCents.bw)} (a typed page)`],
+                  ["Ink, black and white, per sheet", `up to ${$(RATES.pageCents.bwMax - RATES.pageCents.bw)} more, by how much of the page is ink (the sheet is ${$(RATES.pageCents.bwMax)} when solid)`],
+                  ["Printing, colour, minimum per sheet", `${$(RATES.pageCents.colourMin)} (black, grey and white only)`],
+                  ["Ink, colour, per sheet", `up to ${$(RATES.pageCents.colourMax - RATES.pageCents.colourMin)} more, by how much of the page is colour (${$(RATES.pageCents.colourMax)} for a full page of colour)`],
+                ]
+              : [
+                  ["Printing, black and white, per page", $(RATES.pageCents.bw)],
+                  ["Printing, colour, per page", $(assumedColourCents())],
+                ]),
             ["Envelope: #10 window / 9×12 mailer / 10×15 mailer", `${$(RATES.envelopeCents.standard)} / ${$(RATES.envelopeCents.large)} / ${$(RATES.envelopeCents.legal)}`],
             ["Canada Post postage, per stamp (passed through at cost)", $(RATES.stampCents)],
           ]}

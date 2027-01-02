@@ -2,7 +2,7 @@
 // enforces (limits, rates, events) so it cannot drift from the code. Served at
 // /openapi.json; the Postman collection at /postman.json is derived from it.
 
-import { RATES, RATES_VERSION, MAX_PAGES, MAX_FILE_BYTES } from "./pricing";
+import { RATES, inkPricingOn, assumedColourCents, RATES_VERSION, MAX_PAGES, MAX_FILE_BYTES } from "./pricing";
 import { VOLUME, API_FROM_ALL_IN_CENTS } from "./volume";
 import { WEBHOOK_EVENTS } from "./webhooks";
 import { RATE_LIMIT } from "./rate-limit";
@@ -179,7 +179,7 @@ export function buildOpenApi() {
           properties: {
             mode: { enum: ["draft", "formatted", "upload"] },
             letter_size: { enum: ["standard", "large", "legal"], default: "standard", description: "standard = folded in a #10 window envelope; large = 8.5×11 flat (9×12); legal = 8.5×14 flat (10×15)." },
-            colour: { type: "boolean", default: false, description: `Every sheet has a minimum (black and white ${$(RATES.pageCents.bw)}, colour ${$(RATES.pageCents.colourMin)}); ink above it is an itemised "ink" line, up to ${$(RATES.pageCents.bwMax)} a sheet black and white and ${$(RATES.pageCents.colourMax)} a full page of colour, measured from your PDF. \`color\` is accepted too.` },
+            colour: { type: "boolean", default: false, description: (inkPricingOn() ? `Every sheet has a minimum (black and white ${$(RATES.pageCents.bw)}, colour ${$(RATES.pageCents.colourMin)}); ink above it is an itemised "ink" line, up to ${$(RATES.pageCents.bwMax)} a sheet black and white and ${$(RATES.pageCents.colourMax)} a full page of colour, measured from your PDF. \`color\` is accepted too.` : `Colour ${$(assumedColourCents())}/page; black and white ${$(RATES.pageCents.bw)}/page. \`color\` is accepted too.`) },
             duplex: { type: "boolean", default: true },
             from: { oneOf: [{ $ref: "#/components/schemas/Address" }, { $ref: "#/components/schemas/FreeformAddress" }] },
             to: { $ref: "#/components/schemas/Address" },

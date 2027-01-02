@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { RATES, RATES_VERSION, MAX_PAGES, assumedColourCents, type LetterSize } from "@/lib/pricing";
+import { RATES, RATES_VERSION, MAX_PAGES, assumedColourCents, inkPricingOn, type LetterSize } from "@/lib/pricing";
 import { VOLUME, volumeTable, estimateVolume, API_FROM_ALL_IN_CENTS } from "@/lib/volume";
 import { START_CREDIT_CENTS, AUTO_CREDIT_CEILING_CENTS } from "@/lib/credit";
 
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
       page_minimum_cents: { black_and_white: RATES.pageCents.bw, colour: RATES.pageCents.colourMin },
       page_maximum_cents: { black_and_white: RATES.pageCents.bwMax, colour: RATES.pageCents.colourMax },
       stamp_cents: RATES.stampCents,
-      note: "Postage is passed through at cost. Only the mailing fee is discounted by volume. Each sheet has a minimum; ink above it is itemised as an ink fee, measured from the PDF. page_cents.colour is the assumed price of a colour page when no file is given.",
+      note: inkPricingOn() ? "Postage is passed through at cost. Only the mailing fee is discounted by volume. Each sheet has a minimum; ink above it is itemised as an ink fee, measured from the PDF. page_cents.colour is the assumed price of a colour page when no file is given." : "Postage is passed through at cost. Only the mailing fee is discounted by volume.",
     },
     volume_discount: {
       window_days: VOLUME.windowDays,

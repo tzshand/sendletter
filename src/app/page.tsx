@@ -24,6 +24,8 @@ import {
   RATES,
   FROM_ALL_IN_CENTS,
   COLOUR_SINGLE_CENTS,
+  inkPricingOn,
+  assumedColourCents,
 } from "@/lib/pricing";
 import { SnowGoose } from "@/components/SnowGoose";
 import {
@@ -511,8 +513,8 @@ export default function Home() {
       </div>
       <p className="mt-1.5 text-[11px] text-gray-400">
         {isFr
-          ? `${q.pages} page${q.pages > 1 ? "s" : ""} · ${sheetsTotal} feuille${sheetsTotal > 1 ? "s" : ""}. Taxes incluses. Affranchissement au prix coûtant. L'encre est mesurée sur votre fichier : le prix final est confirmé au paiement.`
-          : `${q.pages} page${q.pages > 1 ? "s" : ""} · ${sheetsTotal} sheet${sheetsTotal > 1 ? "s" : ""}. Tax included. Postage at cost. Ink is measured from your file: the final price is confirmed at checkout.`}
+          ? `${q.pages} page${q.pages > 1 ? "s" : ""} · ${sheetsTotal} feuille${sheetsTotal > 1 ? "s" : ""}. Taxes incluses. Affranchissement au prix coûtant. ${inkPricingOn() ? "L'encre est mesurée sur votre fichier : le prix final est confirmé au paiement." : ""}`
+          : `${q.pages} page${q.pages > 1 ? "s" : ""} · ${sheetsTotal} sheet${sheetsTotal > 1 ? "s" : ""}. Tax included. Postage at cost. ${inkPricingOn() ? "Ink is measured from your file: the final price is confirmed at checkout." : ""}`}
       </p>
     </div>
   );
@@ -537,7 +539,7 @@ export default function Home() {
 
   const faqItems = isFr ? [
     { q: "Peut-on vraiment envoyer une lettre en ligne?", a: "Oui. Vous écrivez ou téléchargez votre lettre, ajoutez les adresses, payez, et nous l'imprimons et la postons via Postes Canada dans un délai de 1 jour ouvrable." },
-    { q: "Combien ça coûte?", a: `À partir de ${formatCents(FROM_ALL_IN_CENTS, "fr")} pour une lettre d'une page en noir et blanc (${formatCents(COLOUR_SINGLE_CENTS, "fr")} en couleur), impression, affranchissement et taxes compris. Les lettres plus longues coûtent plus cher : vous payez des frais d'envoi, l'impression (minimum ${formatCents(RATES.pageCents.bw, "fr")} la feuille en noir et blanc, ${formatCents(RATES.pageCents.colourMin, "fr")} en couleur, plus des frais d'encre selon la quantité d'encre sur la page, jusqu'à ${formatCents(RATES.pageCents.bwMax, "fr")} en noir et blanc et ${formatCents(RATES.pageCents.colourMax, "fr")} pour une page pleine couleur), l'enveloppe, et l'affranchissement Postes Canada au prix coûtant : un timbre (${formatCents(RATES.stampCents, "fr")}) suffit pour la plupart des lettres jusqu'à 5 pages. Taxes incluses. Envoi en volume par API : dès ${formatCents(API_FROM_ALL_IN_CENTS, "fr")} la lettre, tout compris, avec prix dégressifs automatiques et sans frais mensuels.` },
+    { q: "Combien ça coûte?", a: `À partir de ${formatCents(FROM_ALL_IN_CENTS, "fr")} pour une lettre d'une page en noir et blanc (${formatCents(COLOUR_SINGLE_CENTS, "fr")} en couleur), impression, affranchissement et taxes compris. Les lettres plus longues coûtent plus cher : vous payez des frais d'envoi, l'impression (${inkPricingOn() ? `minimum ${formatCents(RATES.pageCents.bw, "fr")} la feuille en noir et blanc, ${formatCents(RATES.pageCents.colourMin, "fr")} en couleur, plus des frais d'encre selon la quantité d'encre sur la page, jusqu'à ${formatCents(RATES.pageCents.bwMax, "fr")} en noir et blanc et ${formatCents(RATES.pageCents.colourMax, "fr")} pour une page pleine couleur` : `${formatCents(RATES.pageCents.bw, "fr")} la page en noir et blanc, ${formatCents(assumedColourCents(), "fr")} en couleur`}), l'enveloppe, et l'affranchissement Postes Canada au prix coûtant : un timbre (${formatCents(RATES.stampCents, "fr")}) suffit pour la plupart des lettres jusqu'à 5 pages. Taxes incluses. Envoi en volume par API : dès ${formatCents(API_FROM_ALL_IN_CENTS, "fr")} la lettre, tout compris, avec prix dégressifs automatiques et sans frais mensuels.` },
     { q: "Quel est le délai de livraison?", a: "Les lettres sont imprimées et postées dans un délai de 1 jour ouvrable. La norme de livraison de Postes Canada est de 2 à 4 jours ouvrables après la mise à la poste (une estimation, non une garantie)." },
     { q: "Ai-je besoin d'un compte?", a: "Non. Aucun compte, aucun abonnement, aucune commande minimale. Écrivez votre lettre, payez et c'est posté." },
     { q: "Quels formats de fichier puis-je télécharger?", a: `PDF jusqu'à ${MAX_PAGES} pages et 40 Mo, ou documents Word (.docx) jusqu'à ${RASTER_MAX_PAGES} pages.` },
@@ -547,7 +549,7 @@ export default function Home() {
     { q: "Avez-vous une API?", a: "Oui. sendletter offre un accès API pour envoyer des lettres par programmation, automatiser les flux de courrier et intégrer les services postaux dans vos applications." },
   ] : [
     { q: "Can you actually send a letter online?", a: "Yes. Write or upload your letter, add addresses, pay, and we print and mail it via Canada Post within 1 business day." },
-    { q: "How much does it cost?", a: `From ${formatCents(FROM_ALL_IN_CENTS)} for a one-page black-and-white letter (${formatCents(COLOUR_SINGLE_CENTS)} in colour), with printing, postage and tax included. Longer letters cost more: you pay a mailing fee, printing (a ${formatCents(RATES.pageCents.bw)} minimum a sheet in black & white, ${formatCents(RATES.pageCents.colourMin)} in colour, plus an ink fee by how much is on the page: up to ${formatCents(RATES.pageCents.bwMax)} black & white, ${formatCents(RATES.pageCents.colourMax)} for a full page of colour), the envelope, and Canada Post postage at cost: one stamp (${formatCents(RATES.stampCents)}) covers most letters up to 5 pages. Tax included. Sending in volume by API? Letters from as low as ${formatCents(API_FROM_ALL_IN_CENTS)} all in, with automatic volume pricing and no monthly fee.` },
+    { q: "How much does it cost?", a: `From ${formatCents(FROM_ALL_IN_CENTS)} for a one-page black-and-white letter (${formatCents(COLOUR_SINGLE_CENTS)} in colour), with printing, postage and tax included. Longer letters cost more: you pay a mailing fee, printing (${inkPricingOn() ? `a ${formatCents(RATES.pageCents.bw)} minimum a sheet in black & white, ${formatCents(RATES.pageCents.colourMin)} in colour, plus an ink fee by how much is on the page: up to ${formatCents(RATES.pageCents.bwMax)} black & white, ${formatCents(RATES.pageCents.colourMax)} for a full page of colour` : `${formatCents(RATES.pageCents.bw)} a page black & white, ${formatCents(assumedColourCents())} colour`}), the envelope, and Canada Post postage at cost: one stamp (${formatCents(RATES.stampCents)}) covers most letters up to 5 pages. Tax included. Sending in volume by API? Letters from as low as ${formatCents(API_FROM_ALL_IN_CENTS)} all in, with automatic volume pricing and no monthly fee.` },
     { q: "How long does delivery take?", a: "Letters are printed and mailed within 1 business day. Canada Post's delivery standard is 2 to 4 business days after posting (an estimate, not a guarantee)." },
     { q: "Do I need an account?", a: "No. No account, no subscription, no minimum order. Write your letter, pay, and it's in the mail." },
     { q: "What file formats can I upload?", a: `PDFs up to ${MAX_PAGES} pages and 40 MB, or Word documents (.docx) up to ${RASTER_MAX_PAGES} pages.` },
