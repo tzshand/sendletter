@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { RATES, RATES_VERSION, MAX_PAGES, type LetterSize } from "@/lib/pricing";
+import { RATES, RATES_VERSION, MAX_PAGES, assumedColourCents, type LetterSize } from "@/lib/pricing";
 import { VOLUME, volumeTable, estimateVolume, API_FROM_ALL_IN_CENTS } from "@/lib/volume";
 import { START_CREDIT_CENTS, AUTO_CREDIT_CEILING_CENTS } from "@/lib/credit";
 
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     rates: {
       mailing_fee_list_cents: RATES.baseCents.api,
       envelope_cents: RATES.envelopeCents,
-      page_cents: { black_and_white: RATES.pageCents.bw, colour: RATES.pageCents.colour },
+      page_cents: { black_and_white: RATES.pageCents.bw, colour: assumedColourCents() },
       page_minimum_cents: { black_and_white: RATES.pageCents.bw, colour: RATES.pageCents.colourMin },
       page_maximum_cents: { black_and_white: RATES.pageCents.bwMax, colour: RATES.pageCents.colourMax },
       stamp_cents: RATES.stampCents,

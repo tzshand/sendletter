@@ -30,6 +30,27 @@ export const RASTER_MAX_PAGES = 40;
 /** Upload size limit. */
 export const MAX_FILE_BYTES = 40 * 1024 * 1024;
 
+/**
+ * THE SWITCH between the two ways of pricing a printed page.
+ *   false: flat prices, $0.15 a black and white page and $0.50 a colour page, whatever is on them.
+ *          Nothing is measured and there is no ink fee. Use this when a print shop does the printing.
+ *   true:  toner pricing, each sheet has that minimum plus an itemised ink fee measured from the
+ *          PDF (see TONER below and lib/ink-detect.ts), up to $0.50 black and white and $2.50 colour.
+ * Change it here and deploy: the website, the API and the checkout all follow. (The tests can
+ * override it with the SENDLETTER_INK_PRICING environment variable, "1" or "0".)
+ */
+export const INK_PRICING_DEFAULT = false;
+
+export function inkPricingOn(): boolean {
+  const v = typeof process !== "undefined" ? process.env?.SENDLETTER_INK_PRICING : undefined;
+  return v === "1" ? true : v === "0" ? false : INK_PRICING_DEFAULT;
+}
+
+/** What a colour page is assumed to cost when nobody has measured the file. */
+export function assumedColourCents(): number {
+  return inkPricingOn() ? RATES.pageCents.colour : RATES.pageCents.colourMin;
+}
+
 export const RATES = {
   /** One Permanent(TM) coil stamp: the standard 0-30 g letter rate. */
   stampCents: 124,
@@ -131,6 +152,7 @@ export type PagePricing = {
  * ceiling, so a file that is built to defeat the measurement gains nothing by it.
  */
 export function pagePricingFromInk(pages: (Coverage | null)[], colour: boolean, source: "detected" | "text" = "detected"): PagePricing {
+  if (!inkPricingOn()) return pagePricingDefault(pages.length, colour);
   const ceiling = colour ? RATES.pageCents.colourMax : RATES.pageCents.bwMax;
   const perPageCents = pages.map((p) => (p === null ? ceiling : colour ? colourPageCents(p) : bwPageCents(p.dark)));
   return { source, perPageCents, totalCents: perPageCents.reduce((s, c) => s + c, 0) };
@@ -138,7 +160,7 @@ export function pagePricingFromInk(pages: (Coverage | null)[], colour: boolean, 
 
 /** Page pricing when nothing was measured: the flat default per page. */
 export function pagePricingDefault(pages: number, colour: boolean): PagePricing {
-  const each = colour ? RATES.pageCents.colour : RATES.pageCents.bw;
+  const each = colour ? assumedColourCents() : RATES.pageCents.bw;
   return { source: "default", perPageCents: Array(pages).fill(each), totalCents: pages * each };
 }
 
@@ -279,7 +301,7 @@ export function quote(input: {
   const stamps = mailings.reduce((s, m) => s + m.stamps, 0);
   const minRate = colour ? RATES.pageCents.colourMin : RATES.pageCents.bw;
   const maxRate = colour ? RATES.pageCents.colourMax : RATES.pageCents.bwMax;
-  let pagesTotal = pages * (colour ? RATES.pageCents.colour : RATES.pageCents.bw);
+  let pagesTotal = pages * (colour ? assumedColourCents() : RATES.pageCents.bw);
   if (input.pagesCents !== undefined) {
     const t = input.pagesCents;
     if (!Number.isInteger(t) || t < pages * minRate || t > pages * maxRate) {

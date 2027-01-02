@@ -2,7 +2,7 @@
 
 import { Palette, BookOpen } from "lucide-react";
 import type { Language } from "./LetterSettings";
-import { RATES, formatCents } from "@/lib/pricing";
+import { assumedColourCents, RATES, formatCents } from "@/lib/pricing";
 
 function Segmented<T extends string>({
   value,
@@ -60,7 +60,7 @@ export function PrintOptions({
           value={colour ? "colour" : "bw"}
           onChange={(v) => onColour(v === "colour")}
           options={[
-            { value: "colour", label: isFr ? "Couleur" : "Colour", hint: perPage(RATES.pageCents.colour) },
+            { value: "colour", label: isFr ? "Couleur" : "Colour", hint: perPage(assumedColourCents()) },
             { value: "bw", label: isFr ? "Noir et blanc" : "Black & white", hint: perPage(RATES.pageCents.bw) },
           ]}
         />

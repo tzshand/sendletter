@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { measurePages, type Measured } from "./ink-detect";
-import { pagePricingDefault, pagePricingFromInk, type PagePricing } from "./pricing";
+import { inkPricingOn, pagePricingDefault, pagePricingFromInk, type PagePricing } from "./pricing";
 
 // Rendering is CPU-bound: one document at a time per instance keeps a burst of big PDFs from
 // starving the server and from holding many bitmaps in memory at once.
@@ -37,6 +37,7 @@ async function measureCached(pdf: Uint8Array, pages: number): Promise<Measured> 
 
 /** Price the pages of an uploaded or staged PDF. */
 export async function priceDocument(pdf: Uint8Array, pages: number, colour: boolean): Promise<PagePricing> {
+  if (!inkPricingOn()) return pagePricingDefault(pages, colour); // flat prices: nothing to measure
   try {
     const m = await measureCached(pdf, pages);
     if (!m.engine || m.pages.length !== pages) return pagePricingDefault(pages, colour);

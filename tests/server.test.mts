@@ -1323,3 +1323,23 @@ test("api: a solid blue page sent as black and white pays for its darkness, not 
   const bw = await (await send.POST(post(upload(file, { colour: false })))).json();
   assert.equal(bw.amount_cents, quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0, pagesCents: 50 }).totalCents, "a solid blue page in black and white is a dark page: the black and white ceiling");
 });
+
+test("flat setting: an uploaded red PDF in colour costs $0.50 a page, no ink line, and a batch of them too", async () => {
+  process.env.SENDLETTER_INK_PRICING = "0";
+  try {
+    setup();
+    resetRateLimits();
+    const d = await PDFDocument.create();
+    for (let i = 0; i < 2; i++) d.addPage([612, 792]).drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(1, 0, 0) });
+    const file = Buffer.from(await d.save()).toString("base64");
+    const j = await (await send.POST(post(upload(file, { colour: true })))).json();
+    assert.equal(j.amount_cents, quote({ pages: 2, size: "standard", colour: true, duplex: true, channel: "api", priorMailings: 0 }).totalCents);
+    assert.equal(j.amount_cents, 149 + 10 + 100 + 124 * 1);
+    const lines = (col(orderInsert(), "price_breakdown") as { lines: { key: string }[] }).lines;
+    assert.equal(lines.some((l) => l.key === "ink"), false);
+    const bw = await (await send.POST(post(upload(file, { colour: false }), LIVE, { "idempotency-key": "flat-bw" }))).json();
+    assert.equal(bw.amount_cents, quote({ pages: 2, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 1 }).totalCents);
+  } finally {
+    process.env.SENDLETTER_INK_PRICING = "1";
+  }
+});

@@ -3,7 +3,7 @@
 // Pages are rendered with pdfium and measured, so these tests build real PDFs and try to cheat.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deflateSync } from "node:zlib";
+import { deflateSync, createDeflate } from "node:zlib";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 const { measurePages, inkOfBitmap } = await import("../src/lib/ink-detect.ts");
@@ -321,6 +321,46 @@ test("cheat: a file whose page count disagrees with what we counted is priced at
   const p = await priceDocument(pdf, 3, true);
   assert.equal(p.perPageCents.length, 3);
   assert.ok(p.perPageCents[1] >= 149 && p.perPageCents[2] >= 149);
+});
+
+// ── hostile files ──
+
+/** A tiny PDF that claims one huge, blank image. */
+async function imageBomb(w: number, h: number, bitsPerComponent: 1 | 8, components: 1 | 3): Promise<Uint8Array> {
+  const d = await PDFDocument.create();
+  const pg = d.addPage([612, 792]);
+  const row = Buffer.alloc(Math.ceil((w * components * bitsPerComponent) / 8), 0);
+  const def = createDeflate(); const out: Buffer[] = []; def.on("data", (c: Buffer) => out.push(c));
+  for (let i = 0; i < h; i++) def.write(row);
+  def.end(); await new Promise((r) => def.on("end", r));
+  const ctx = d.context;
+  const img = ctx.register(ctx.stream(Buffer.concat(out), { Type: "XObject", Subtype: "Image", Width: w, Height: h, ColorSpace: components === 1 ? "DeviceGray" : "DeviceRGB", BitsPerComponent: bitsPerComponent, Filter: "FlateDecode" }));
+  pg.node.Resources()!.set(ctx.obj("XObject") as never, ctx.obj({ Im0: img }));
+  pg.node.set(ctx.obj("Contents") as never, ctx.register(ctx.stream("q 612 0 0 792 0 0 cm /Im0 Do Q")));
+  return new Uint8Array(await d.save());
+}
+
+test("hostile: a 50 KB file that claims a 400-megapixel image is measured in a couple of seconds with little memory", async () => {
+  const pdf = await imageBomb(20000, 20000, 1, 1);
+  assert.ok(pdf.length < 200_000);
+  const before = process.memoryUsage().rss;
+  const t = Date.now();
+  const r = await measurePages(pdf, 1);
+  assert.ok(Date.now() - t < 8000, `took ${Date.now() - t} ms`);
+  assert.ok(process.memoryUsage().rss - before < 400e6, "stays within a few hundred MB");
+  assert.equal(r.engine, true);
+  assert.equal(r.pages[0] === null ? 250 : bwPageCents(r.pages[0].dark), 50, "a solid black page is priced as one, or at the ceiling");
+});
+
+test("hostile: a run of such pages gives other requests a turn between pages", async () => {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 30; i++) doc.addPage([612, 792]).drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(1, 0, 0) });
+  const bytes = new Uint8Array(await doc.save());
+  let ticks = 0;
+  const timer = setInterval(() => { ticks++; }, 1);
+  await measurePages(bytes, 30);
+  clearInterval(timer);
+  assert.ok(ticks >= 3, `the event loop ran ${ticks} times during 30 pages`);
 });
 
 // ── speed and bulk ──

@@ -26,7 +26,7 @@ export type Measured = {
 };
 
 /** A whole document gets this long; pages not reached are reported as null. */
-export const MEASURE_TIME_BUDGET_MS = 25_000;
+export const MEASURE_TIME_BUDGET_MS = 15_000;
 /** Pixels rendered per page at most (a Letter page at 72 dpi is 0.49 million). */
 export const MAX_PIXELS_PER_PAGE = 1_000_000;
 /** Pixels rendered per document at most, so a 200-page file is drawn a little smaller. */
@@ -93,6 +93,7 @@ export async function measurePages(pdf: Uint8Array, pageCount?: number): Promise
     const perPage = Math.max(50_000, Math.min(MAX_PIXELS_PER_PAGE, Math.floor(MAX_PIXELS_PER_DOCUMENT / Math.max(1, total))));
     for (let i = 0; i < Math.min(n, total); i++) {
       if (Date.now() - started > MEASURE_TIME_BUDGET_MS) break;
+      if (i > 0) await new Promise((r) => setImmediate(r)); // let other requests in between pages: rendering is synchronous
       let page: PDFiumPage | null = null;
       try {
         page = doc.getPage(i);
