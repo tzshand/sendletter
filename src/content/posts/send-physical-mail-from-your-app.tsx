@@ -115,7 +115,7 @@ export default function Post() {
 
       <Note>
         <strong>Where we fit:</strong> sendletter does one letter at a time, delivered to
-        Canadian addresses, billed per piece with no monthly fee, and with automatic volume pricing that takes a letter to as low as $1.69 all in (<A href="/blog/api-volume-pricing">rates and calculator</A>). The API now has test keys, idempotency keys, status, cancellation, webhooks and a bulk endpoint. Sending addresses can be
+        Canadian addresses, billed per piece with no monthly fee, and with automatic volume pricing that takes a letter to as low as $1.74 all in (<A href="/blog/api-volume-pricing">rates and calculator</A>). The API now has test keys, idempotency keys, status, cancellation, webhooks and a bulk endpoint. Sending addresses can be
         anywhere in the world; delivery is Canada only. If you need bulk campaign tooling or
         delivery outside Canada, use one of the platforms above — it will be less work than
         bending ours into that shape.

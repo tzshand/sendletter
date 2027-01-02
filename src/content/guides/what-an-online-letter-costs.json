@@ -97,7 +97,7 @@
       "h2": "In volume, by API",
       "blocks": [
         {
-          "p": "Sending many letters by API, the mailing fee falls automatically from $0.99 to $0.20 by your 100th mailing in any 30 days, and the cheapest letter costs as low as $1.69 all in. Postage stays at cost. [The rate table and a calculator](/blog/api-volume-pricing) show other page counts and envelopes."
+          "p": "Sending many letters by API, the mailing fee falls automatically from $1.49 to $0.25 by your 100th mailing in any 30 days, and the cheapest letter costs as low as $1.74 all in. Postage stays at cost. [The rate table and a calculator](/blog/api-volume-pricing) show other page counts and envelopes."
         }
       ]
     }

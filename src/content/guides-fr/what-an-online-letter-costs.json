@@ -95,7 +95,7 @@
       "h2": "En grande quantité, par API",
       "blocks": [
         {
-          "p": "Si vous envoyez beaucoup de lettres par API, les frais d’envoi passent automatiquement de 0,99 $ à 0,20 $ dès votre 100e envoi sur n’importe quelle période de 30 jours, et la lettre la moins chère coûte à partir de 1,69 $ tout compris. L’affranchissement reste au prix coûtant. [La grille tarifaire et un calculateur](/blog/api-volume-pricing) montrent les autres nombres de pages et enveloppes."
+          "p": "Si vous envoyez beaucoup de lettres par API, les frais d’envoi passent automatiquement de 1,49 $ à 0,25 $ dès votre 100e envoi sur n’importe quelle période de 30 jours, et la lettre la moins chère coûte à partir de 1,74 $ tout compris. L’affranchissement reste au prix coûtant. [La grille tarifaire et un calculateur](/blog/api-volume-pricing) montrent les autres nombres de pages et enveloppes."
         }
       ]
     }

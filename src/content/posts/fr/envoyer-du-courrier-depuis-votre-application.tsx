@@ -121,7 +121,7 @@ export default function Post() {
 
       <Note>
         <strong>Notre créneau :</strong> sendletter envoie une lettre à la fois, vers des
-        adresses canadiennes, facturée à l&apos;unité, sans frais mensuels, avec des prix dégressifs automatiques qui ramènent la lettre à 1,69 $ tout compris (voir la <A href="/docs#volume">référence de l&apos;API</A>). L&apos;adresse
+        adresses canadiennes, facturée à l&apos;unité, sans frais mensuels, avec des prix dégressifs automatiques qui ramènent la lettre à 1,74 $ tout compris (voir la <A href="/docs#volume">référence de l&apos;API</A>). L&apos;adresse
         d&apos;expéditeur peut se trouver n&apos;importe où dans le monde ; la livraison se
         fait au Canada seulement. S&apos;il vous faut des outils de campagne en masse ou une
         livraison hors Canada, prenez l&apos;une des plateformes ci-dessus : ce sera moins de

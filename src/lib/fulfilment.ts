@@ -11,6 +11,7 @@ const LINE_LABEL: Record<QuoteLine["key"], string> = {
   base: "Mailing fee",
   envelope: "Envelope",
   pages: "Printing",
+  ink: "Ink",
   postage: "Postage (stamps)",
 };
 
@@ -81,8 +82,8 @@ ${links ? `<p style="margin:14px 0 0;font-size:12px;">When done: <a href="${eh(l
 }
 
 const RECEIPT_LABEL: Record<"en" | "fr", Record<QuoteLine["key"], string>> = {
-  en: { base: "Mailing fee", envelope: "Envelope", pages: "Printing", postage: "Canada Post postage" },
-  fr: { base: "Frais d'envoi", envelope: "Enveloppe", pages: "Impression", postage: "Affranchissement Postes Canada" },
+  en: { base: "Mailing fee", envelope: "Envelope", pages: "Printing", ink: "Ink", postage: "Canada Post postage" },
+  fr: { base: "Frais d'envoi", envelope: "Enveloppe", pages: "Impression", ink: "Encre", postage: "Affranchissement Postes Canada" },
 };
 
 /** Itemised receipt for the customer's confirmation email. */

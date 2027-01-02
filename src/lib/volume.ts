@@ -59,7 +59,7 @@ export function estimateVolume(input: VolumeEstimateInput) {
 /**
  * The lowest all-in price of a letter by API: one black-and-white page in a #10
  * envelope, one stamp, at the volume floor (100 or more mailings in 30 days):
- * $1.69. Derived, never typed, so every "as low as" in the docs, the pricing
+ * $1.74. Derived, never typed, so every "as low as" in the docs, the pricing
  * post and the guides stays in step with the rates. A test checks the guides.
  */
 export const API_FROM_ALL_IN_CENTS = quote({

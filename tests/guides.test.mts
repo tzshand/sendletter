@@ -62,9 +62,9 @@ test("each live hub has at least one guide (no empty hubs registered)", () => {
   assert.ok(used.has("postage") && used.has("send-online"));
 });
 
-test("every 'as low as' price in the guides is the real API floor ($1.69)", () => {
+test("every 'as low as' price in the guides is the real API floor ($1.74)", () => {
   for (const g of GUIDES) {
     const text = JSON.stringify(g);
-    for (const m of text.matchAll(/as low as \$(\d+\.\d\d)/g)) assert.equal(m[1], "1.69", `${g.id}: "as low as $${m[1]}"`);
+    for (const m of text.matchAll(/as low as \$(\d+\.\d\d)/g)) assert.equal(m[1], "1.74", `${g.id}: "as low as $${m[1]}"`);
   }
 });

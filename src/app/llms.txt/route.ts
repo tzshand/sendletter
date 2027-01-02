@@ -26,7 +26,7 @@ export function GET() {
 
 - total = (mailing fee + envelope) x mailings + pages x page rate + stamps x ${$(RATES.stampCents)}
 - Mailing fee by API: ${$(VOLUME.listCents)} on a customer's first letter, falling automatically to ${$(VOLUME.floorCents)} on the ${VOLUME.fullDiscountAt}th mailing in any ${VOLUME.windowDays} days.
-- Page: ${$(RATES.pageCents.bw)} black and white, ${$(RATES.pageCents.colour)} colour. Envelope: ${$(RATES.envelopeCents.standard)} (#10 window), ${$(RATES.envelopeCents.large)} (9x12), ${$(RATES.envelopeCents.legal)} (10x15). Up to ${MAX_PAGES} pages.
+- Page: minimum per sheet ${$(RATES.pageCents.bw)} black and white, ${$(RATES.pageCents.colourMin)} colour, plus an itemised ink fee measured from the PDF (up to ${$(RATES.pageCents.bwMax)} a sheet black and white, ${$(RATES.pageCents.colourMax)} a full page of colour). Envelope: ${$(RATES.envelopeCents.standard)} (#10 window), ${$(RATES.envelopeCents.large)} (9x12), ${$(RATES.envelopeCents.legal)} (10x15). Up to ${MAX_PAGES} pages.
 - The lowest all-in price is ${$(API_FROM_ALL_IN_CENTS)}: one black-and-white page in a #10 envelope with one stamp, at the volume floor.
 - Billing: the first live letter is charged when sent; after that, usage is invoiced monthly. Default spending limit $500 a day, adjustable; higher on request.
 

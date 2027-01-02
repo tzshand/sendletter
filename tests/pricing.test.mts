@@ -10,7 +10,7 @@ const q = (pages: number, size: "standard" | "large" | "legal" = "standard", col
   quote({ pages, size, colour, duplex, channel });
 
 test("the agreed headline numbers", () => {
-  assert.equal(COLOUR_SINGLE_CENTS, 384); // 1 page, colour, double-sided, #10
+  assert.equal(COLOUR_SINGLE_CENTS, 483); // 1 page, colour, double-sided, #10
   assert.equal(FROM_ALL_IN_CENTS, 349); // same, black and white: the advertised "From" price, postage included
 });
 
@@ -19,7 +19,7 @@ test("single page is one sheet and one stamp: the address page is free", () => {
   assert.equal(x.mailings.length, 1);
   assert.equal(x.mailings[0].sheets, 1);
   assert.equal(x.stamps, 1);
-  assert.deepEqual(x.lines.map((l) => l.totalCents), [200, 10, 50, 124]);
+  assert.deepEqual(x.lines.map((l) => l.totalCents), [200, 10, 50, 99, 124]);
 });
 
 test("simplex: the address page is an extra sheet but still not billed", () => {
@@ -101,10 +101,10 @@ test("rounds weight up and applies the standard/other tiers", () => {
   assert.equal(Number.isInteger(weightGrams("standard", 3)), true);
 });
 
-test("API pricing: $0.99 base, everything else the same", () => {
+test("API pricing: $1.49 base, everything else the same", () => {
   const web = q(1), api = q(1, "standard", true, true, "api");
-  assert.equal(web.totalCents - api.totalCents, 200 - 99);
-  assert.equal(api.totalCents, 99 + 10 + 50 + 124);
+  assert.equal(web.totalCents - api.totalCents, 200 - 149);
+  assert.equal(api.totalCents, 149 + 10 + 149 + 124);
 });
 
 test("rejects bad input", () => {
@@ -121,7 +121,7 @@ const { estimateVolume } = await import("../src/lib/volume.ts");
 const { letterEconomics, MIN_NET_CENTS } = await import("../src/lib/margin.ts");
 
 test("volume: the fee starts at list, reaches the floor on the 100th mailing, and never rises", () => {
-  assert.equal(volumeBaseCents(1), 99);
+  assert.equal(volumeBaseCents(1), 149);
   assert.equal(volumeBaseCents(100), VOLUME.floorCents);
   assert.equal(volumeBaseCents(5000), VOLUME.floorCents);
   let prev = Infinity;
@@ -136,10 +136,10 @@ test("volume: the fee starts at list, reaches the floor on the 100th mailing, an
 test("volume: quote() without a prior count charges list; with one it follows the curve", () => {
   const list = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api" });
   assert.equal(list.volume, undefined);
-  assert.equal(list.lines[0].totalCents, 99);
+  assert.equal(list.lines[0].totalCents, 149);
   const tenth = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 9 });
   assert.equal(tenth.lines[0].totalCents, volumeBaseCents(10));
-  assert.equal(tenth.volume!.discountCents, 99 - volumeBaseCents(10));
+  assert.equal(tenth.volume!.discountCents, 149 - volumeBaseCents(10));
   const floor = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 500 });
   assert.equal(floor.totalCents, VOLUME.floorCents + 10 + 15 + 124);
 });
@@ -164,7 +164,7 @@ test("volume: the calculator steady state beats its first month, and both beat l
   assert.ok(e.first_30_days_average_cents >= e.steady_state_letter_cents);
   assert.ok(e.first_30_days_average_cents < e.list_letter_cents);
   const floor = estimateVolume({ lettersPerMonth: 100, pages: 1, size: "standard", colour: false, duplex: true });
-  assert.equal(floor.steady_state_letter_cents, 20 + 10 + 15 + 124);
+  assert.equal(floor.steady_state_letter_cents, 25 + 10 + 15 + 124);
 });
 
 // ── Margin: every price on the curve has to earn something ──────
@@ -193,7 +193,7 @@ test("margin: the first order, charged alone with the $0.30 fixed fee, still ear
   assert.ok(letterEconomics(q, 1).netCents >= MIN_NET_CENTS);
 });
 
-test("volume: the advertised API floor is $1.69 and is derived from the rates", async () => {
+test("volume: the advertised API floor is $1.74 and is derived from the rates", async () => {
   const { API_FROM_ALL_IN_CENTS } = await import("../src/lib/volume.ts");
-  assert.equal(API_FROM_ALL_IN_CENTS, 169);
+  assert.equal(API_FROM_ALL_IN_CENTS, 174);
 });

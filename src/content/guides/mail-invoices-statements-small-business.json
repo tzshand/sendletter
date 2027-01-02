@@ -10,7 +10,7 @@
     "send invoices by mail canada",
     "outsource mailing invoices"
   ],
-  "answer": "Under 1,000 letters a month you miss Canada Post's bulk discount, so each letter costs at least a $1.24 stamp however it goes. You can print and post them yourself, use a print-and-mail service, or send them by API from your billing system, where a one-page letter falls as low as $1.69 all in.",
+  "answer": "Under 1,000 letters a month you miss Canada Post's bulk discount, so each letter costs at least a $1.24 stamp however it goes. You can print and post them yourself, use a print-and-mail service, or send them by API from your billing system, where a one-page letter falls as low as $1.74 all in.",
   "sections": [
     {
       "h2": "Why the bulk discount does not help you",
@@ -54,7 +54,7 @@
           }
         },
         {
-          "p": "Prices are for a one-page black-and-white letter in a #10 envelope with one stamp. On the website that is $3.49 in total; by API the first letter is $2.48 and a steady sender reaches $1.69 from the 100th letter in any 30 days. Postage is passed through at cost."
+          "p": "Prices are for a one-page black-and-white letter in a #10 envelope with one stamp. On the website that is $3.49 in total; by API the first letter is $2.98 and a steady sender reaches $1.74 from the 100th letter in any 30 days. Postage is passed through at cost."
         }
       ]
     },

@@ -15,7 +15,7 @@ test("openapi: every endpoint is described, and the floor price comes from the c
   for (const p of ["/api/v1/letters", "/api/v1/letters/batch", "/api/v1/letters/{id}", "/api/v1/quote", "/api/v1/pricing", "/api/v1/webhooks", "/api/v1/webhooks/{id}", "/api/v1/webhooks/{id}/test"]) {
     assert.ok(spec.paths[p as keyof typeof spec.paths], p);
   }
-  assert.match(spec.info.description, /\$1\.69/);
+  assert.match(spec.info.description, /\$1\.74/);
   // Every $ref resolves.
   const refs = [...JSON.stringify(spec).matchAll(/"\$ref":"#\/components\/schemas\/(\w+)"/g)].map((m) => m[1]);
   for (const r of refs) assert.ok((spec.components.schemas as Record<string, unknown>)[r], `missing schema ${r}`);
@@ -32,7 +32,7 @@ test("postman: a collection with a test-key variable and an idempotency key on s
 
 test("llms.txt: states the prices and the honest limits", async () => {
   const text = await llms.GET().text();
-  assert.match(text, /as low as \$1\.69/);
+  assert.match(text, /as low as \$1\.74/);
   assert.match(text, /no tracking/i);
   assert.match(text, /Idempotency-Key/);
   assert.match(text, /openapi\.json/);
@@ -73,7 +73,7 @@ const fs = await import("node:fs");
 
 test("llms-full.txt and schema.json are generated from the rates: the floor price, batch, idempotency, no stale price", async () => {
   const text = await llmsFull.GET().text();
-  assert.match(text, /\$1\.69/);
+  assert.match(text, /\$1\.74/);
   assert.match(text, /\/api\/v1\/letters\/batch/);
   assert.match(text, /Idempotency-Key/);
   assert.match(text, /Retry-After/);
@@ -81,7 +81,7 @@ test("llms-full.txt and schema.json are generated from the rates: the floor pric
   assert.doesNotMatch(text + (await llms.GET().text()), /\$3\.79/, "no stale flat price");
   const ld = await schemaRoute.GET().json();
   assert.equal(ld["@type"], "SoftwareApplication");
-  assert.deepEqual(ld.offers.map((o: { price: string }) => o.price), ["3.49", "1.69"]);
+  assert.deepEqual(ld.offers.map((o: { price: string }) => o.price), ["3.49", "1.74"]);
 });
 
 test("no static file in public/ shadows a generated route (Next serves public/ first, so a stale copy would win)", () => {

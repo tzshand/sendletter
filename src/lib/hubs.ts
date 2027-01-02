@@ -93,10 +93,10 @@ export const HUBS: Hub[] = [
     kind: "satellite",
     title: "Print-and-mail API",
     description:
-      "Send physical letters from software in Canada, from as low as $1.69 a letter: idempotency, test keys, bulk sending, volume pricing and how it compares.",
+      "Send physical letters from software in Canada, from as low as $1.74 a letter: idempotency, test keys, bulk sending, volume pricing and how it compares.",
     intro: [
       "Some mail is sent by software, not by a person: statements, notices, renewals. These guides cover when paper is the right channel and how to send it programmatically.",
-      "By API, letters cost as low as $1.69 all in (postage included) with automatic volume pricing and no monthly fee. The guides explain the pieces that matter in practice: safe retries, test keys, bulk sending without rate limits, and how sendletter compares with the larger platforms.",
+      "By API, letters cost as low as $1.74 all in (postage included) with automatic volume pricing and no monthly fee. The guides explain the pieces that matter in practice: safe retries, test keys, bulk sending without rate limits, and how sendletter compares with the larger platforms.",
     ],
   },
 ];

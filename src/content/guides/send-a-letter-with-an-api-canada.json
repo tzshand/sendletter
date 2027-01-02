@@ -13,7 +13,7 @@
     "mail api canada",
     "physical mail api"
   ],
-  "answer": "Send the sender, recipient and letter text to the sendletter API with your key. It prints, folds, stamps and mails the letter with Canada Post, usually within one business day. Try it first with a test key, which mails and bills nothing. A one-page letter costs $2.48 all in at first and as low as $1.69 at volume.",
+  "answer": "Send the sender, recipient and letter text to the sendletter API with your key. It prints, folds, stamps and mails the letter with Canada Post, usually within one business day. Try it first with a test key, which mails and bills nothing. A one-page letter costs $2.98 all in at first and as low as $1.74 at volume.",
   "sections": [
     {
       "h2": "1. Try it with a test key",
@@ -111,7 +111,7 @@
               ],
               [
                 "100th and after",
-                "$1.69"
+                "$1.74"
               ]
             ]
           }

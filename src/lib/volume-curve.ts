@@ -14,17 +14,17 @@
 // to full price on the 1st.
 //
 // The floor is chosen so every letter still clears a margin (see lib/margin.ts,
-// which tests this): at $0.20 the cheapest one-page letter at the floor is
-// $1.69 all in, of which $1.24 is stamp.
+// which tests this): at $0.25 the cheapest one-page letter at the floor is
+// $1.74 all in, of which $1.24 is stamp.
 //
 // Pure functions, no I/O, and no imports: lib/pricing.ts builds on this file, so
 // it must not import pricing back. The estimator that needs both is volume.ts.
 
 export const VOLUME = {
   /** List price of the mailing fee (API channel), in cents. */
-  listCents: 99,
+  listCents: 149,
   /** Mailing fee from the 100th mailing in the window onward, in cents. */
-  floorCents: 20,
+  floorCents: 25,
   /** Mailing in the window at which the floor is reached. */
   fullDiscountAt: 100,
   /** Length of the trailing window. */

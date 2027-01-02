@@ -78,9 +78,9 @@ export function welcomeEmail(): { subject: string; html: string } {
   const body = `<h1 style="font-size:22px;margin:0 0 12px 0;">Welcome, and thank you for using sendletter</h1>
 <p>Your first letter is accepted and on its way to being printed and posted. Thanks for trusting us with it.</p>
 <h2 style="font-size:17px;margin:22px 0 6px 0;">How the volume discount works</h2>
-<p style="margin:0 0 10px 0;">There is no subscription and nothing to sign up for. The more you send, the less each letter costs: our mailing fee falls automatically from ${money(VOLUME.listCents)} on your first letter to ${money(VOLUME.floorCents)} by your ${VOLUME.fullDiscountAt}th, counted over a rolling ${VOLUME.windowDays} days. Postage, printing and envelope are passed through at cost.</p>
+<p style="margin:0 0 10px 0;">There is no subscription and nothing to sign up for. The more you send, the less each letter costs: our mailing fee falls automatically from ${money(VOLUME.listCents)} on your first letter to ${money(VOLUME.floorCents)} by your ${VOLUME.fullDiscountAt}th, counted over a rolling ${VOLUME.windowDays} days. Postage and envelope are passed through at cost, and printing is a per-sheet minimum plus an itemised ink fee for pages with a lot on them.</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb;margin:12px 0;"><tr style="background:#f3f4f6;"><th align="left" style="${th}">Letter in a 30-day window</th><th align="right" style="${th}">Mailing fee</th><th align="right" style="${th}">Discount</th></tr>${rows}</table>
-<p>At the floor, a one-page black-and-white letter costs as little as <strong>$1.69</strong> all in, stamp included.</p>
+<p>At the floor, a one-page black-and-white letter costs as little as <strong>$1.74</strong> all in, stamp included.</p>
 <h2 style="font-size:17px;margin:22px 0 6px 0;">How you are billed</h2>
 <p>This first letter was charged up front. From here your letters are added up and billed once a month, so you pay card fees once, not per letter. You will get an invoice by email each time, with a PDF attached, and every invoice and order is in your account.</p>
 ${button(`${SITE}/account/api`, "Open your developer account")}

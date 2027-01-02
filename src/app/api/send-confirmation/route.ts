@@ -261,6 +261,7 @@ export async function POST(req: Request) {
           colour: meta.colour !== "0",
           duplex: meta.duplex !== "0",
           channel: "web",
+          ...(/^\d+$/.test(meta.pagesCents ?? "") ? { pagesCents: Number(meta.pagesCents) } : {}),
         });
         if (q.totalCents !== (session.amount_total ?? 0)) {
           console.error(`send-confirmation: charged ${session.amount_total} but quote is ${q.totalCents} for ${sessionId} (rates ${meta.pricingVersion} -> ${q.version})`);

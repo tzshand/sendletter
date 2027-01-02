@@ -9,7 +9,7 @@
     "envoi de factures papier aux clients",
     "sous-traiter l’envoi de factures"
   ],
-  "answer": "Sous 1 000 lettres par mois, vous n’avez pas droit à la remise sur quantité de Postes Canada : chaque lettre coûte au moins un timbre de 1,24 $, peu importe la méthode. Vous pouvez imprimer et poster vous-même, passer par un service d’impression et d’envoi postal, ou envoyer par API depuis votre système de facturation, où une lettre d’une page descend jusqu’à 1,69 $ tout compris.",
+  "answer": "Sous 1 000 lettres par mois, vous n’avez pas droit à la remise sur quantité de Postes Canada : chaque lettre coûte au moins un timbre de 1,24 $, peu importe la méthode. Vous pouvez imprimer et poster vous-même, passer par un service d’impression et d’envoi postal, ou envoyer par API depuis votre système de facturation, où une lettre d’une page descend jusqu’à 1,74 $ tout compris.",
   "sections": [
     {
       "h2": "Pourquoi la remise sur quantité ne vous aide pas",
@@ -53,7 +53,7 @@
           }
         },
         {
-          "p": "Les prix sont ceux d’une lettre d’une page en noir et blanc dans une enveloppe no 10 avec un timbre. Sur le site Web, cela fait 3,49 $ au total; par API, la première lettre coûte 2,48 $ et un expéditeur régulier atteint 1,69 $ à partir de la 100e lettre sur 30 jours. L’affranchissement est facturé au coût."
+          "p": "Les prix sont ceux d’une lettre d’une page en noir et blanc dans une enveloppe no 10 avec un timbre. Sur le site Web, cela fait 3,49 $ au total; par API, la première lettre coûte 2,98 $ et un expéditeur régulier atteint 1,74 $ à partir de la 100e lettre sur 30 jours. L’affranchissement est facturé au coût."
         }
       ]
     },

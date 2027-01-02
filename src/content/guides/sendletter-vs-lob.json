@@ -13,7 +13,7 @@
     "lob api",
     "sendletter vs lob"
   ],
-  "answer": "Lob is a US-centred platform with all-in per-piece prices, a free Developer plan, paid plans from $260 a month, and address verification sendletter lacks. sendletter is for letters to Canadian addresses: no subscription, billed in Canadian dollars, from as low as $1.69 a letter. Choose Lob for US mail or campaigns.",
+  "answer": "Lob is a US-centred platform with all-in per-piece prices, a free Developer plan, paid plans from $260 a month, and address verification sendletter lacks. sendletter is for letters to Canadian addresses: no subscription, billed in Canadian dollars, from as low as $1.74 a letter. Choose Lob for US mail or campaigns.",
   "sections": [
     {
       "h2": "The short version",
@@ -38,7 +38,7 @@
               ],
               [
                 "Letter price",
-                "$2.48 on your first letter, as low as $1.69 at volume, CAD, postage included",
+                "$2.48 on your first letter, as low as $1.74 at volume, CAD, postage included",
                 "Lob lists all-in per-piece prices (its help page says print, postage and envelopes are included), in USD. For a black-and-white letter: Standard Class (slower marketing-class mail) $0.828 on the Developer plan, $0.658 on Startup, $0.628 on Growth; First Class $1.060, $0.890 and $0.860. Its help page also lists slightly higher prices effective 11/01/2026"
               ],
               [
@@ -90,7 +90,7 @@
       "h2": "Why the prices are not directly comparable",
       "blocks": [
         {
-          "p": "Lob's per-piece price includes US postage. sendletter's includes a Canada Post stamp at $1.24, which is a single-letter Lettermail price. The two are not the same cost, so a lower number on Lob's page for US mail says little about what a letter to Canada costs. Postage is $1.24 of our $1.69 floor."
+          "p": "Lob's per-piece price includes US postage. sendletter's includes a Canada Post stamp at $1.24, which is a single-letter Lettermail price. The two are not the same cost, so a lower number on Lob's page for US mail says little about what a letter to Canada costs. Postage is $1.24 of our $1.74 floor."
         }
       ]
     },

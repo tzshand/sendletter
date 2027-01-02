@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 process.env.DATABASE_URL = "postgres://test";
 process.env.RESEND_API_KEY = "re_test";
@@ -123,7 +123,7 @@ test("send: a one-page draft is priced by the shared quote and recorded in full"
   assert.equal(j.mailings, 1);
   assert.equal(j.stamps, 1);
   assert.equal(j.amount_cents, q.totalCents);
-  assert.equal(j.amount_cents, 99 + 10 + 15 + 124); // black and white by default; first letter pays the list fee
+  assert.equal(j.amount_cents, 149 + 10 + 15 + 124); // black and white by default; first letter pays the list fee
   assert.deepEqual(j.price.lines.map((l: { item: string }) => l.item), ["base", "envelope", "pages", "postage"]);
 
   const o = orderInsert();
@@ -156,7 +156,7 @@ test("send: colour is opt-in; flat legal; single-sided", async () => {
   setup();
   const res = await send.POST(post(draft({ letter_size: "legal", colour: true, duplex: false })));
   const j = await res.json();
-  assert.equal(j.amount_cents, quote({ pages: 1, size: "legal", colour: true, duplex: false, channel: "api", priorMailings: 0 }).totalCents);
+  assert.equal(j.amount_cents, quote({ pages: 1, size: "legal", colour: true, duplex: false, channel: "api", priorMailings: 0, pagesCents: 50 }).totalCents);
   assert.equal(j.stamps, 3); // flat mailers are oversize: 3 coil stamps
   assert.equal(col(orderInsert(), "colour"), true);
   assert.equal(col(orderInsert(), "duplex"), false);
@@ -175,6 +175,40 @@ test("send: a PDF upload's page count is measured, never taken from the caller",
   const j = await (await send.POST(post({ ...base, mode: "upload", file_type: "pdf", file: await pdfB64(3), page_count: 99 }))).json();
   assert.equal(j.pages, 3);
   assert.equal(col(orderInsert(), "page_count"), 3);
+});
+
+test("send: an uploaded PDF is priced by its ink: text at the minimum, a red page at the colour ceiling, an ink line itemised", async () => {
+  const d = await PDFDocument.create();
+  const f = await d.embedFont(StandardFonts.Helvetica);
+  d.addPage([612, 792]).drawText("plain", { x: 72, y: 700, size: 12, font: f });
+  d.addPage([612, 792]).drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(1, 0, 0) });
+  const file = Buffer.from(await d.save()).toString("base64");
+  const up = { ...base, mode: "upload", file_type: "pdf", file };
+
+  setup();
+  const colour = await (await send.POST(post({ ...up, colour: true }))).json();
+  const cq = quote({ pages: 2, size: "standard", colour: true, duplex: true, channel: "api", priorMailings: 0, pagesCents: 50 + 250 });
+  assert.equal(colour.amount_cents, cq.totalCents);
+  const ink = (col(orderInsert(), "price_breakdown") as { lines: { key: string; totalCents: number }[] }).lines.find((l) => l.key === "ink");
+  assert.equal(ink?.totalCents, 200);
+});
+
+test("send: the same PDF in black and white is priced by its dark ink, between the minimum and the ceiling", async () => {
+  const d = await PDFDocument.create();
+  const f = await d.embedFont(StandardFonts.Helvetica);
+  d.addPage([612, 792]).drawText("plain", { x: 72, y: 700, size: 12, font: f });
+  d.addPage([612, 792]).drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(1, 0, 0) });
+  const up = { ...base, mode: "upload", file_type: "pdf", file: Buffer.from(await d.save()).toString("base64") };
+  setup();
+  const bw = await (await send.POST(post({ ...up }))).json(); // black and white: the red page is a solid page of ink (about 30%)
+  assert.ok(bw.amount_cents > quote({ pages: 2, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0 }).totalCents);
+  assert.ok(bw.amount_cents < quote({ pages: 2, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0, pagesCents: 100 }).totalCents + 1);
+});
+
+test("send: a typed draft in colour pays the $0.50 colour minimum a page, not the default", async () => {
+  setup();
+  const j = await (await send.POST(post(draft({ colour: true })))).json();
+  assert.equal(j.amount_cents, quote({ pages: 1, size: "standard", colour: true, duplex: true, channel: "api", priorMailings: 0, pagesCents: 50 }).totalCents);
 });
 
 test("send: a .docx needs page_count; with it, it prices on that", async () => {
@@ -381,7 +415,7 @@ test("volume: the mailing fee follows the account's mailings in the last 30 days
 test("credit: the default limit is $50, and a letter that would pass it charges what is owed first", async () => {
   setup();
   pg.seed("sendletter_api_usage", [{ account_id: ACCT, api_key_id: "key-live", letter_mode: "draft", letter_size: "standard", amount_cents: 4_900, mailings: 1 }]);
-  const res = await send.POST(post(draft())); // $49.00 owed + $2.48 > $50.00
+  const res = await send.POST(post(draft())); // $49.00 owed + $2.98 > $50.00
   assert.equal(res.status, 200);
   assert.equal(stripeMock.intents.length, 1);
   assert.equal(stripeMock.intents[0].amount, 4_900, "the card is charged for what was already owed");
@@ -394,7 +428,7 @@ test("billing: the first live letter is charged up front, on its own paid invoic
   const res = await send.POST(post(draft()));
   assert.equal(res.status, 200);
   assert.equal(stripeMock.intents.length, 1);
-  assert.equal(stripeMock.intents[0].amount, 99 + 10 + 15 + 124);
+  assert.equal(stripeMock.intents[0].amount, 149 + 10 + 15 + 124);
   const inv = pg.rows("sendletter_invoices")[0];
   assert.equal(inv.kind, "first_order");
   assert.equal(inv.status, "paid");
@@ -539,9 +573,9 @@ test("cancel: a letter that was already paid for is refunded", async () => {
   setup({ firstOrder: true });
   const j = await (await send.POST(post(draft()))).json(); // charged up front
   const res = await letterRoute.DELETE(del(`http://x/${j.id}`), ctx(j.id));
-  assert.equal((await res.json()).refunded_cents, 99 + 10 + 15 + 124);
+  assert.equal((await res.json()).refunded_cents, 149 + 10 + 15 + 124);
   assert.equal(stripeMock.refunds[0].payment_intent, "pi_1");
-  assert.equal(stripeMock.refunds[0].amount, 248);
+  assert.equal(stripeMock.refunds[0].amount, 298);
 });
 
 // ── Fulfilment links ────────────────────────────────────────────
@@ -706,7 +740,7 @@ test("quote: public, black and white by default, same arithmetic as send", async
 
 test("quote: letters_in_last_30_days shows the discount; with a key it uses the account's real count", async () => {
   const assumed = await (await quoteRoute.POST(qpost({ pages: 1, letters_in_last_30_days: 99 }))).json();
-  assert.equal(assumed.amount_cents, 20 + 10 + 15 + 124);
+  assert.equal(assumed.amount_cents, 25 + 10 + 15 + 124);
   assert.equal(assumed.price.volume_basis, "assumed");
   setup();
   pg.seed("sendletter_api_usage", Array.from({ length: 4 }, () => ({ account_id: ACCT, api_key_id: "key-live", letter_mode: "draft", letter_size: "standard", amount_cents: 100, mailings: 1 })));
@@ -716,14 +750,14 @@ test("quote: letters_in_last_30_days shows the discount; with a key it uses the 
   assert.equal((await quoteRoute.POST(qpost({ pages: 1 }, { authorization: "Bearer nope" }))).status, 401);
 });
 
-test("pricing: the public table has the $1.69 floor, the curve and a worked estimate", async () => {
+test("pricing: the public table has the $1.74 floor, the curve and a worked estimate", async () => {
   const j = await (await pricingRoute.GET(new Request("http://x/api/v1/pricing?letters_per_month=250&pages=1"))).json();
-  assert.equal(j.as_low_as_cents, 169);
-  assert.equal(j.volume_discount.floor_cents, 20);
-  assert.equal(j.volume_discount.table.at(-1).base_fee_cents, 20);
+  assert.equal(j.as_low_as_cents, 174);
+  assert.equal(j.volume_discount.floor_cents, 25);
+  assert.equal(j.volume_discount.table.at(-1).base_fee_cents, 25);
   assert.equal(j.limits.starting_credit_cents, 5_000);
   assert.equal(j.limits.auto_credit_ceiling_cents, 100_000);
-  assert.equal(j.estimate.steady_state_letter_cents, 169);
+  assert.equal(j.estimate.steady_state_letter_cents, 174);
   assert.equal((await pricingRoute.GET(new Request("http://x/api/v1/pricing?letters_per_month=0"))).status, 400);
 });
 
@@ -1004,7 +1038,7 @@ test("emails: a paid first order sends our invoice with a PDF attached, then the
   assert.equal(res.status, 200);
   const mails = resend.sent.filter((m) => m.to === "dev@example.com");
   assert.equal(mails.length, 2);
-  assert.match(mails[0].subject, /^Invoice SL-\d{4}-\d{6}: \$2\.48 paid$/);
+  assert.match(mails[0].subject, /^Invoice SL-\d{4}-\d{6}: \$2\.98 paid$/);
   assert.match(mails[0].html, /sendletter\.app\/account\/invoices\/[0-9a-f-]{36}/);
   assert.match(mails[0].html, /goose-128-letter\.png/);
   assert.match(mails[0].html, /GST \(5%\)/);
@@ -1013,9 +1047,9 @@ test("emails: a paid first order sends our invoice with a PDF attached, then the
   assert.match(mails[0].attachments![0].filename, /^SL-\d{4}-\d{6}\.pdf$/);
   assert.equal(Buffer.from(mails[0].attachments![0].content, "base64").subarray(0, 5).toString(), "%PDF-");
   assert.match(mails[1].subject, /^Welcome to sendletter/);
-  assert.match(mails[1].html, /\$0\.99/);
-  assert.match(mails[1].html, /\$0\.20/);
-  assert.match(mails[1].html, /\$1\.69/);
+  assert.match(mails[1].html, /\$1\.49/);
+  assert.match(mails[1].html, /\$0\.25/);
+  assert.match(mails[1].html, /\$1\.74/);
   assert.equal(stripeMock.intents[0].receipt_email, undefined);
 });
 
@@ -1048,11 +1082,11 @@ test("tax: off by default: Quebec fallback, rates recorded, every tax $0.00, the
   assert.equal(inv.tax_province, "QC");
   assert.equal(inv.tax_collected, false);
   assert.equal(inv.tax_cents, 0);
-  assert.equal(inv.subtotal_cents, 248);
-  assert.equal(inv.total_cents, 248);
+  assert.equal(inv.subtotal_cents, 298);
+  assert.equal(inv.total_cents, 298);
   assert.deepEqual((inv.tax_detail as { code: string; rate: number; cents: number }[]).map((t) => [t.code, t.rate, t.cents]), [["GST", 5, 0], ["QST", 9.975, 0]]);
   assert.equal(pg.rows("sendletter_invoice_lines")[0].tax_cents, 0);
-  assert.equal(stripeMock.intents[0].amount, 248);
+  assert.equal(stripeMock.intents[0].amount, 298);
 });
 
 test("tax: the province comes from the card's billing address, else the account's tax_province, else Quebec", async () => {
@@ -1081,11 +1115,11 @@ test("tax: with TAX_COLLECTING=1 the tax is added to the charge, on each line, a
     const res = await send.POST(post(draft()));
     assert.equal(res.status, 200);
     const inv = pg.rows("sendletter_invoices")[0];
-    const gst = Math.round((248 * 5) / 100), qst = Math.round((248 * 9.975) / 100);
+    const gst = Math.round((298 * 5) / 100), qst = Math.round((298 * 9.975) / 100);
     assert.equal(inv.tax_cents, gst + qst);
-    assert.equal(inv.total_cents, 248 + gst + qst);
+    assert.equal(inv.total_cents, 298 + gst + qst);
     assert.equal(inv.tax_collected, true);
-    assert.equal(stripeMock.intents[0].amount, 248 + gst + qst);
+    assert.equal(stripeMock.intents[0].amount, 298 + gst + qst);
     assert.equal(pg.rows("sendletter_invoice_lines")[0].tax_cents, gst + qst);
     const mails = resend.sent.filter((m) => m.to === "dev@example.com");
     assert.doesNotMatch(mails[0].html, /tax-exempt/);
@@ -1095,7 +1129,7 @@ test("tax: with TAX_COLLECTING=1 the tax is added to the charge, on each line, a
       { params: Promise.resolve({ id: String(order.id) }) },
     );
     assert.equal(del.status, 200);
-    assert.equal(stripeMock.refunds[0].amount, 248 + gst + qst, "the tax is refunded with the letter");
+    assert.equal(stripeMock.refunds[0].amount, 298 + gst + qst, "the tax is refunded with the letter");
   } finally {
     delete process.env.TAX_COLLECTING;
   }
@@ -1211,4 +1245,81 @@ test("size: requests in flight share a memory budget; past it a new one is told 
   assert.equal((await b2).status, 200);
   const c = await withApi(mk(half), async () => new Response("ok"));
   assert.equal(c.status, 200, "the budget was released");
+});
+
+// ── Ink measuring under load ───────────────────────────────────
+
+async function distinctPdf(i: number, colour: boolean, pages = 1) {
+  const d = await PDFDocument.create();
+  const f = await d.embedFont(StandardFonts.Helvetica);
+  for (let p = 0; p < pages; p++) {
+    const pg = d.addPage([612, 792]);
+    pg.drawText(`letter ${i} page ${p}`, { x: 72, y: 700, size: 12, font: f });
+    if (colour) pg.drawRectangle({ x: 0, y: 0, width: 612, height: 100 + (i % 7) * 100, color: rgb(1, 0, 0) });
+  }
+  return Buffer.from(await d.save()).toString("base64");
+}
+const upload = (file: string, extra: Record<string, unknown> = {}) => ({ ...base, mode: "upload", file_type: "pdf", file, ...extra });
+
+test("bulk: a batch of 100 distinct uploaded PDFs is measured and priced well inside a request's time", async () => {
+  setup();
+  const letters = [];
+  for (let i = 0; i < 100; i++) letters.push(upload(await distinctPdf(i, i % 2 === 0), { colour: i % 2 === 0, to: addr(`R${i}`) }));
+  const t = Date.now();
+  const res = await batchRoute.POST(bpost(letters, "bulk-100"));
+  const ms = Date.now() - t;
+  const j = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(j.created, 100, JSON.stringify(j.results?.find((r: { error?: unknown }) => r.error)));
+  assert.ok(ms < 20_000, `100 letters took ${ms} ms`);
+  const tot = pg.rows("sendletter_api_usage").reduce((s, r) => s + Number(r.amount_cents), 0);
+  assert.ok(tot > 0);
+});
+
+test("bulk: the same PDF sent to 100 people is measured once", async () => {
+  setup();
+  const file = await distinctPdf(7, true);
+  const letters = Array.from({ length: 100 }, (_, i) => upload(file, { colour: true, to: addr(`R${i}`) }));
+  const t = Date.now();
+  const j = await (await batchRoute.POST(bpost(letters, "same-pdf"))).json();
+  assert.equal(j.created, 100);
+  assert.ok(Date.now() - t < 15_000, `took ${Date.now() - t} ms`);
+});
+
+test("bulk: a batch with a 40-page full-colour PDF, a corrupt one and plain ones prices each correctly and fails alone", async () => {
+  setup();
+  const big = await distinctPdf(1, true, 40);
+  const j = await (await batchRoute.POST(bpost([
+    upload(big, { colour: true, to: addr("Big") }),
+    upload(Buffer.from("not a pdf").toString("base64"), { colour: true, to: addr("Bad") }),
+    upload(await distinctPdf(2, false), { to: addr("Plain") }),
+  ], "mixed"))).json();
+  assert.equal(j.created, 2);
+  assert.equal(j.failed, 1);
+  assert.ok(j.results[0].letter.amount_cents > j.results[2].letter.amount_cents * 5, "the colour letter costs far more than the plain one");
+});
+
+test("api: a 200-page full-colour upload is priced at the ceiling a page and answers in time", async () => {
+  setup();
+  resetRateLimits();
+  const d = await PDFDocument.create();
+  for (let i = 0; i < 200; i++) d.addPage([612, 792]).drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(1, 0, 0) });
+  const t = Date.now();
+  const res = await send.POST(post(upload(Buffer.from(await d.save()).toString("base64"), { colour: true }), TEST)); // a test key: the $566 price is shown, nothing is billed
+  const j = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(j));
+  assert.ok(Date.now() - t < 30_000, `took ${Date.now() - t} ms`);
+  const q = (col(orderInsert(), "price_breakdown") as { lines: { key: string; totalCents: number }[] }).lines;
+  assert.equal(q.find((l) => l.key === "pages")!.totalCents + q.find((l) => l.key === "ink")!.totalCents, 200 * 250);
+  assert.equal(j.pages, 200);
+});
+
+test("api: a solid blue page sent as black and white pays for its darkness, not the minimum", async () => {
+  setup();
+  resetRateLimits();
+  const d = await PDFDocument.create();
+  d.addPage([612, 792]).drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(0, 0, 1) });
+  const file = Buffer.from(await d.save()).toString("base64");
+  const bw = await (await send.POST(post(upload(file, { colour: false })))).json();
+  assert.equal(bw.amount_cents, quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0, pagesCents: 50 }).totalCents, "a solid blue page in black and white is a dark page: the black and white ceiling");
 });

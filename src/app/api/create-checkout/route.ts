@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getStripe } from "@/lib/stripe";
-import { quote, PricingError, RATES, SIZE_LABELS, type LetterSize, type QuoteLine } from "@/lib/pricing";
+import { quote, PricingError, RATES, SIZE_LABELS, type LetterSize, type QuoteLine, type PagePricing } from "@/lib/pricing";
+import { priceDocument } from "@/lib/page-ink";
 import { DraftStoreError, isDraftId, loadDraft } from "@/lib/draft-store";
 import { countPdfPages } from "@/lib/print-pdf";
 import { AddressError, addressMetadata, parseFrom, parseTo } from "@/lib/address";
@@ -13,6 +14,7 @@ function lineName(l: QuoteLine, colour: boolean, size: LetterSize): string {
     case "base": return l.qty > 1 ? `Mailing fee (${l.qty} envelopes)` : "Mailing fee";
     case "envelope": return size === "standard" ? "#10 window envelope" : size === "legal" ? "10×15 mailer" : "9×12 mailer";
     case "pages": return `Printing, ${l.qty} page${l.qty > 1 ? "s" : ""} (${colour ? "colour" : "black & white"})`;
+    case "ink": return `Ink (${colour ? "colour" : "black & white"} coverage)`;
     case "postage": return `Canada Post postage (${l.qty} stamp${l.qty > 1 ? "s" : ""})`;
   }
 }
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
   }
   let pages: number;
   let mode: string;
+  let pricing: PagePricing | undefined;
   try {
     const staged = await loadDraft(draftId);
     if (!staged.pdf || !staged.meta) {
@@ -51,6 +54,7 @@ export async function POST(req: Request) {
     mode = staged.meta.mode;
     try {
       pages = await countPdfPages(staged.pdf);
+      pricing = await priceDocument(staged.pdf, pages, colour);
     } catch {
       return NextResponse.json({ error: `We couldn't read that PDF. Please try another file. ${NOT_CHARGED}` }, { status: 400 });
     }
@@ -64,7 +68,7 @@ export async function POST(req: Request) {
 
   let q;
   try {
-    q = quote({ pages, size, colour, duplex, channel: "web" });
+    q = quote({ pages, size, colour, duplex, channel: "web", ...(pricing ? { pagesCents: pricing.totalCents } : {}) });
   } catch (e) {
     if (e instanceof PricingError) return NextResponse.json({ error: `${e.message}. ${NOT_CHARGED}` }, { status: 400 });
     throw e;
@@ -105,6 +109,7 @@ export async function POST(req: Request) {
         letterSize: size,
         pageCount: String(pages),
         colour: colour ? "1" : "0",
+        pagesCents: String(pricing?.totalCents ?? ""),
         duplex: duplex ? "1" : "0",
         mailings: String(q.mailings.length),
         stamps: String(q.stamps),

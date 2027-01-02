@@ -205,7 +205,7 @@ test("idempotency keys: 255 characters ok, 256 not; unicode and spaces not; batc
 
 test("credit: letters run up to the limit, the next one collects what is owed, and the limit grows 15%", async () => {
   setup();
-  const first = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0 }).totalCents; // 248
+  const first = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 0 }).totalCents; // 298
   const second = quote({ pages: 1, size: "standard", colour: false, duplex: true, channel: "api", priorMailings: 1 }).totalCents;
   pg.rows("sendletter_accounts")[0].credit_limit_cents = first + second; // exactly two letters fit
   assert.equal((await send.POST(post(draft()))).status, 200);
@@ -226,13 +226,13 @@ test("credit: letters run up to the limit, the next one collects what is owed, a
 test("credit: a failed charge at the limit refuses the letter with 402 and records nothing new", async () => {
   setup();
   pg.rows("sendletter_accounts")[0].credit_limit_cents = 300;
-  assert.equal((await send.POST(post(draft()))).status, 200); // $2.48 owed
+  assert.equal((await send.POST(post(draft()))).status, 200); // $2.98 owed
   stripeMock.failNext("Your card was declined.");
   const res = await send.POST(post(draft()));
   assert.equal(res.status, 402);
   const j = await res.json();
   assert.equal(j.code, "payment_failed");
-  assert.equal(j.outstanding_cents, 248);
+  assert.equal(j.outstanding_cents, 298);
   assert.equal(pg.rows("sendletter_orders").filter((o) => o.to_name === "Recipient").length, 1, "the refused letter was not recorded");
   assert.equal(pg.rows("sendletter_api_usage").filter((u) => !u.billed && !u.voided_at).length, 1, "the earlier usage is released, to be retried");
   // The card is fixed: the next letter collects and goes through.

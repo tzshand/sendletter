@@ -89,7 +89,7 @@ t("schema: the migration creates every table and a first live letter works end t
   const res = await send.POST(post(draft({ reference: "r-1", metadata: { k: "v" } })));
   assert.equal(res.status, 200, await res.clone().text());
   const j = await res.json();
-  assert.equal(j.amount_cents, 99 + 10 + 15 + 124);
+  assert.equal(j.amount_cents, 149 + 10 + 15 + 124);
   // charged up front, on a paid invoice, with its line
   assert.equal(stripeMock.intents.length, 1);
   const inv = (await q("select * from sendletter_invoices where kind = 'first_order' and status = 'paid' and stripe_payment_intent_id is not null"))[0];
@@ -102,7 +102,7 @@ t("schema: the migration creates every table and a first live letter works end t
   assert.equal(o.reference, "r-1");
   assert.deepEqual(o.metadata, { k: "v" });
   assert.equal(o.livemode, true);
-  assert.equal((o.price_breakdown as { totalCents: number }).totalCents, 248);
+  assert.equal((o.price_breakdown as { totalCents: number }).totalCents, 298);
   const u = (await q("select * from sendletter_api_usage where order_id = $1", [j.id]))[0];
   assert.equal(u.billed, true);
   assert.equal(u.mailings, 1);
@@ -137,7 +137,7 @@ t("idempotency: a request older than 7 days is treated as new", async () => {
 
 t("credit: concurrent letters never run unbilled usage past the credit limit, and every letter is billed exactly once", async () => {
   await reset();
-  await q("update sendletter_accounts set credit_limit_cents = 500"); // two $2.48 letters fit under it
+  await q("update sendletter_accounts set credit_limit_cents = 500"); // two $2.98 letters fit under it
   const results = await Promise.all(Array.from({ length: 8 }, (_, i) => send.POST(post(draft({}, `R${i}`)))));
   assert.deepEqual(results.map((r) => r.status), Array(8).fill(200), await results[0].clone().text());
   const unbilled = Number((await q("select coalesce(sum(amount_cents),0)::int as s from sendletter_api_usage where voided_at is null and not billed"))[0].s);
@@ -196,9 +196,9 @@ t("cancel: a cancelled paid letter is voided and refunded; DELETE and 'mark prin
   const a = await (await send.POST(post(draft()))).json(); // first letter: charged up front
   const cancelled = await (await letterRoute.DELETE(del(), ctx(a.id))).json();
   assert.equal(cancelled.status, "cancelled");
-  assert.equal(cancelled.refunded_cents, 248);
+  assert.equal(cancelled.refunded_cents, 298);
   assert.equal(stripeMock.refunds.length, 1);
-  assert.equal(Number((await q("select refunded_cents from sendletter_api_usage where order_id = $1", [a.id]))[0].refunded_cents), 248);
+  assert.equal(Number((await q("select refunded_cents from sendletter_api_usage where order_id = $1", [a.id]))[0].refunded_cents), 298);
   assert.equal((await letterRoute.DELETE(del(), ctx(a.id))).status, 200, "cancelling twice is safe");
   assert.equal(stripeMock.refunds.length, 1, "refunded once");
 

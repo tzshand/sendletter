@@ -10,6 +10,15 @@ export const metadata: Metadata = {
 
 const ENTRIES: { date: string; title: string; items: string[] }[] = [
   {
+    date: "2027-01-01",
+    title: "Pricing: ink by coverage, a $1.49 mailing fee",
+    items: [
+      "The API mailing fee is now $1.49 on your first letter and falls to $0.25 by your 100th mailing in any 30 days. Letters as low as $1.74 all in.",
+      "Every printed sheet has a minimum ($0.15 black and white, $0.50 colour). Ink above the minimum is an itemised \"ink\" line in price_breakdown: up to $0.50 a sheet black and white (a typed page is the minimum), and up to $2.50 a sheet for a full page of colour.",
+      "The ink is measured from your PDF. Draft letters (plain text we typeset) are always the minimum. Formatted and .docx letters, which are laid out after you send them, are priced at the assumed $1.49 a colour page and the black and white minimum. POST /api/v1/quote without a file assumes the same.",
+    ],
+  },
+  {
     date: "2026-11-26",
     title: "Test keys, idempotency, status, webhooks, volume pricing",
     items: [
@@ -18,7 +27,7 @@ const ENTRIES: { date: string; title: string; items: string[] }[] = [
       "Letter status: GET /api/v1/letters/{id} and GET /api/v1/letters. Statuses: queued, printed, mailed, cancelled.",
       "Cancellation: DELETE /api/v1/letters/{id} while a letter is queued. Voids or refunds its billing.",
       "Webhooks: letter.created, letter.printed, letter.mailed, letter.cancelled. Signed with HMAC-SHA256, retried over about a day and a half (seven attempts). Test letters fire created, printed, mailed and cancelled events too. Create them on Developers or with POST /api/v1/webhooks.",
-      "Automatic volume pricing: the mailing fee falls from $0.99 to $0.20 by your 100th mailing in any 30 days. Letters as low as $1.69 all in. GET /api/v1/pricing returns the table; /api/v1/quote accepts letters_in_last_30_days.",
+      "Automatic volume pricing: the mailing fee falls from $1.49 to $0.25 by your 100th mailing in any 30 days. Letters as low as $1.74 all in. GET /api/v1/pricing returns the table; /api/v1/quote accepts letters_in_last_30_days.",
       "Bulk sending: POST /api/v1/letters/batch takes up to 100 letters in one request, counted as one request against your rate limit. Requires an Idempotency-Key; re-send the same batch to create only what is missing.",
       "Rate limit headers (X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After) on every response, with guidance on backoff and batching in the docs.",
       "Billing: your first live letter is charged up front; after that, one invoice a month. Invoices and order history, with CSV export, in your account.",

@@ -13,7 +13,7 @@
     "sendletter vs postgrid",
     "postgrid canada"
   ],
-  "answer": "PostGrid is a print-and-mail platform with country-specific sites and a free starter tier. Its pricing page lists $1.059 for a US first-class letter in US dollars, and its plans page shows different tier details. sendletter sends only to Canadian addresses, with no platform fee and letters from as low as $1.69 CAD all in.",
+  "answer": "PostGrid is a print-and-mail platform with country-specific sites and a free starter tier. Its pricing page lists $1.059 for a US first-class letter in US dollars, and its plans page shows different tier details. sendletter sends only to Canadian addresses, with no platform fee and letters from as low as $1.74 CAD all in.",
   "sections": [
     {
       "h2": "The short version",
@@ -38,7 +38,7 @@
               ],
               [
                 "Letter price",
-                "$2.48 on your first, as low as $1.69 at volume, CAD, postage included",
+                "$2.48 on your first, as low as $1.74 at volume, CAD, postage included",
                 "$1.059 per black-and-white first-class letter on the pricing page (USA, USD, includes printing, processing and postage). Its plans page shows a different free tier at $0.75 a letter, with no class or currency stated"
               ],
               [

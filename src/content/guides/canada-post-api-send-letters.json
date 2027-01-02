@@ -5,7 +5,7 @@
   "live": true,
   "slug": "canada-post-api-send-letters",
   "title": "Canada Post API: Can You Send Letters With It?",
-  "description": "Canada Post's developer APIs cover parcels, rates, tracking and addresses, not letters. How to send a letter by API instead, from as low as $1.69.",
+  "description": "Canada Post's developer APIs cover parcels, rates, tracking and addresses, not letters. How to send a letter by API instead, from as low as $1.74.",
   "keywords": [
     "canada post api",
     "canada post developer api",
@@ -13,7 +13,7 @@
     "canada post api letters",
     "send letter api canada"
   ],
-  "answer": "No. Canada Post's developer catalog lists nine APIs for parcel shipping, rating, tracking, returns, pickups, post offices and address lookup. None is for Lettermail or sending letters. To send a letter programmatically in Canada, use a print-and-mail API such as sendletter's, with letters from as low as $1.69 all in.",
+  "answer": "No. Canada Post's developer catalog lists nine APIs for parcel shipping, rating, tracking, returns, pickups, post offices and address lookup. None is for Lettermail or sending letters. To send a letter programmatically in Canada, use a print-and-mail API such as sendletter's, with letters from as low as $1.74 all in.",
   "sections": [
     {
       "h2": "What Canada Post's APIs cover",
@@ -92,7 +92,7 @@
         {
           "ul": [
             "**Try it free.** A test key validates and prices a letter but prints, mails and bills nothing, and needs no card.",
-            "**Price.** A one-page black-and-white letter is $2.48 all in on your first letter and falls automatically to as low as $1.69 from your 100th mailing in 30 days. Postage is passed through at cost. See [how the volume discount works](/blog/api-volume-pricing).",
+            "**Price.** A one-page black-and-white letter is $2.98 all in on your first letter and falls automatically to as low as $1.74 from your 100th mailing in 30 days. Postage is passed through at cost. See [how the volume discount works](/blog/api-volume-pricing).",
             "**Safe to retry.** Send an Idempotency-Key and a retry returns the original result instead of mailing a second letter.",
             "**Status.** A letter moves from queued to printed to mailed, and a webhook tells you when."
           ]

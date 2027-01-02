@@ -38,8 +38,13 @@ export const RATES = {
    * $3.49 all in; API orders have more of the work automated.
    */
   baseCents: { web: 200, api: VOLUME.listCents } as Record<Channel, number>,
-  /** Per printed page (a side). Double-sided does not change the page count. */
-  pageCents: { colour: 50, bw: 15 },
+  /**
+   * Per printed page (a side). Double-sided does not change the page count.
+   * Colour is priced per page by how much colour the page has: `colour` is the
+   * price when we cannot look inside the document, `colourMin` for a page that is
+   * all but black and white, `colourMax` for a full page of colour (see colourPageCents).
+   */
+  pageCents: { colour: 149, colourMin: 50, colourMax: 250, bw: 15, bwMax: 50 },
   /** Per envelope or mailer. Flat mailers cost more than a #10. */
   envelopeCents: { standard: 10, large: 25, legal: 40 } as Record<LetterSize, number>,
   /** Canada Post domestic Lettermail, coil/booklet stamps (cents). */
@@ -74,6 +79,69 @@ export const TRIFOLD_MAX_SHEETS = 6;
 
 export class PricingError extends Error {}
 
+/**
+ * Every printed sheet has a minimum price (RATES.pageCents.bw black and white, .colourMin colour),
+ * and the toner a page really uses is an itemised "ink" fee above it. Toner is priced from the
+ * coverage of each toner measured on the rendered page (lib/ink-detect.ts), at twice its cost plus
+ * the per-sheet overhead (paper, drum, fuser):
+ *   colour:          clamp($0.50, $2.50, 2 x (toner + overhead));
+ *   black and white: $0.15 up to 15% coverage (a dense page of text), then 2 x the toner cost of
+ *                    the coverage above 15%, up to $0.50. Colour artwork is printed in black toner.
+ */
+export const TONER = {
+  /** Cents of black toner per 1% of a page. */
+  kCentsPerPct: 0.42,
+  /** Cents of cyan, magenta or yellow toner per 1% of a page each. */
+  cmyCentsPerPct: 0.81,
+  /** Paper, drum, fuser and waste, cents per sheet. */
+  overheadCents: 3.5,
+  /** What we charge, as a multiple of our cost. */
+  markup: 2,
+  /** Black and white coverage a page can have before the ink fee starts. */
+  bwFreeCoverage: 0.15,
+} as const;
+
+type Coverage = { c: number; m: number; y: number; k: number; dark: number };
+const unit = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1);
+
+export function bwPageCents(dark: number): number {
+  const { bw, bwMax } = RATES.pageCents;
+  const d = unit(dark);
+  if (d <= TONER.bwFreeCoverage) return bw;
+  return Math.min(bwMax, Math.round(bw + TONER.markup * TONER.kCentsPerPct * 100 * (d - TONER.bwFreeCoverage)));
+}
+
+export function colourPageCents(p: Pick<Coverage, "c" | "m" | "y" | "k">): number {
+  const { colourMin, colourMax } = RATES.pageCents;
+  if (![p.c, p.m, p.y, p.k].every(Number.isFinite)) return colourMax; // an unreadable number is charged the ceiling
+  const toner = 100 * (unit(p.c) + unit(p.m) + unit(p.y)) * TONER.cmyCentsPerPct + 100 * unit(p.k) * TONER.kCentsPerPct;
+  return Math.min(colourMax, Math.max(colourMin, Math.round(TONER.markup * (toner + TONER.overheadCents))));
+}
+
+/** What printing costs for a whole document, and how we got it. */
+export type PagePricing = {
+  /** "detected": measured. "text": a letter we typeset ourselves. "default": not measured, the flat default. */
+  source: "detected" | "text" | "default";
+  perPageCents: number[];
+  totalCents: number;
+};
+
+/**
+ * Page prices from measured coverage. A page that could not be measured (null) is charged the
+ * ceiling, so a file that is built to defeat the measurement gains nothing by it.
+ */
+export function pagePricingFromInk(pages: (Coverage | null)[], colour: boolean, source: "detected" | "text" = "detected"): PagePricing {
+  const ceiling = colour ? RATES.pageCents.colourMax : RATES.pageCents.bwMax;
+  const perPageCents = pages.map((p) => (p === null ? ceiling : colour ? colourPageCents(p) : bwPageCents(p.dark)));
+  return { source, perPageCents, totalCents: perPageCents.reduce((s, c) => s + c, 0) };
+}
+
+/** Page pricing when nothing was measured: the flat default per page. */
+export function pagePricingDefault(pages: number, colour: boolean): PagePricing {
+  const each = colour ? RATES.pageCents.colour : RATES.pageCents.bw;
+  return { source: "default", perPageCents: Array(pages).fill(each), totalCents: pages * each };
+}
+
 export type Mailing = {
   index: number;
   /** First and last letter page (1-based) carried by this mailing. */
@@ -89,7 +157,7 @@ export type Mailing = {
 };
 
 export type QuoteLine = {
-  key: "base" | "envelope" | "pages" | "postage";
+  key: "base" | "envelope" | "pages" | "ink" | "postage";
   qty: number;
   unitCents: number;
   totalCents: number;
@@ -192,6 +260,13 @@ export function quote(input: {
    * absent, the list price applies.
    */
   priorMailings?: number;
+  /**
+   * What all the pages cost in total, in cents, when they have been measured (see
+   * pagePricingFromInk). Absent: the flat default per page (black and white: the minimum; colour:
+   * RATES.pageCents.colour). Must lie between the minimum and maximum for this many pages.
+   * Anything above the per-sheet minimum is itemised as the "ink" line.
+   */
+  pagesCents?: number;
 }): Quote {
   const { pages, size, colour, duplex, channel } = input;
   if (!Number.isInteger(pages) || pages < 1 || pages > MAX_PAGES) {
@@ -202,7 +277,18 @@ export function quote(input: {
   const mailings = planMailings(pages, size, duplex);
   const k = mailings.length;
   const stamps = mailings.reduce((s, m) => s + m.stamps, 0);
-  const pageRate = colour ? RATES.pageCents.colour : RATES.pageCents.bw;
+  const minRate = colour ? RATES.pageCents.colourMin : RATES.pageCents.bw;
+  const maxRate = colour ? RATES.pageCents.colourMax : RATES.pageCents.bwMax;
+  let pagesTotal = pages * (colour ? RATES.pageCents.colour : RATES.pageCents.bw);
+  if (input.pagesCents !== undefined) {
+    const t = input.pagesCents;
+    if (!Number.isInteger(t) || t < pages * minRate || t > pages * maxRate) {
+      throw new PricingError("page prices are out of range");
+    }
+    pagesTotal = t;
+  }
+  const minTotal = pages * minRate;
+  const inkTotal = pagesTotal - minTotal;
 
   // Volume discount: API only, and only when the caller knows the account's volume.
   const listBase = k * RATES.baseCents[channel];
@@ -218,7 +304,8 @@ export function quote(input: {
   const lines: QuoteLine[] = [
     { key: "base", qty: k, unitCents: Math.round(baseTotal / k), totalCents: baseTotal },
     { key: "envelope", qty: k, unitCents: RATES.envelopeCents[size], totalCents: k * RATES.envelopeCents[size] },
-    { key: "pages", qty: pages, unitCents: pageRate, totalCents: pages * pageRate },
+    { key: "pages", qty: pages, unitCents: minRate, totalCents: minTotal },
+    ...(inkTotal > 0 ? [{ key: "ink" as const, qty: 1, unitCents: inkTotal, totalCents: inkTotal }] : []),
     { key: "postage", qty: stamps, unitCents: RATES.stampCents, totalCents: stamps * RATES.stampCents },
   ];
 

@@ -73,7 +73,13 @@ export default function TermsPage() {
             <p className="text-sm text-gray-600 leading-relaxed">
               Prices are displayed in Canadian dollars (CAD) and include
               printing, envelope, and postage. Applicable taxes are included in
-              the displayed price.
+              the displayed price. Every printed sheet has a minimum price, and
+              pages with more ink than a typical typed page carry an itemised
+              ink fee on top of it, shown on your checkout page, order and
+              invoice before any charge where it applies. The ink fee is
+              calculated automatically from the file you submit: up to $0.50
+              a sheet in black and white, and $0.50 to $2.50 a sheet in colour,
+              by how much of the page is colour.
             </p>
 
             <h3 className="font-semibold mt-6 mb-2">6. Privacy</h3>

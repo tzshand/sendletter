@@ -92,7 +92,7 @@ export default function Post() {
 
       <P>
         In volume the price falls. Sending by API, a letter can cost as low as{" "}
-        <strong>$1.69</strong> all in: the mailing fee drops automatically with every letter you send, and postage stays at cost.{" "}
+        <strong>$1.74</strong> all in: the mailing fee drops automatically with every letter you send, and postage stays at cost.{" "}
         <A href="/blog/api-volume-pricing">See the rates and a calculator</A>.
       </P>
 

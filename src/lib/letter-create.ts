@@ -9,7 +9,8 @@ import { serializeLetter, type Warning } from "@/lib/letters";
 import { checkCanadianAddress } from "@/lib/address-checks";
 import { fulfilUrl } from "@/lib/fulfil-links";
 import { getDb } from "@/lib/db";
-import { quote, PricingError, RATES, MAX_PAGES, MAX_FILE_BYTES, SIZE_LABELS, type LetterSize } from "@/lib/pricing";
+import { quote, PricingError, RATES, MAX_PAGES, MAX_FILE_BYTES, SIZE_LABELS, type LetterSize, type PagePricing } from "@/lib/pricing";
+import { priceDocument, priceTypeset } from "@/lib/page-ink";
 import { Resend } from "resend";
 import { escapeHtml, stripControl, sanitizeCss, sanitizeLetterHtml, LETTER_CSP } from "@/lib/sanitize";
 import { safeFileName } from "@/lib/order-files";
@@ -357,6 +358,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
     let originalDocx: Buffer | undefined;
     let originalFileName: string | undefined;
     let pages = 1;
+    let pricing: PagePricing | undefined; // measured page prices; absent: the flat default
 
     const givenPages = pageCountFrom(body.page_count);
     if (Number.isNaN(givenPages)) {
@@ -382,6 +384,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
           return NextResponse.json({ error: "file could not be read as a PDF" }, { status: 400 });
         }
         letterPdf = bytes;
+        pricing = await priceDocument(bytes, pages, colour);
       } else {
         // A .docx can't be paginated here, so the caller must say how long it is.
         if (givenPages === undefined) {
@@ -442,6 +445,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
       }
       letterPdf = Buffer.from(rendered.base64, "base64");
       pages = rendered.pageCount ?? (await countPdfPages(letterPdf));
+      pricing = priceTypeset(pages, colour);
     } else if (mode === "formatted") {
       if (!body.html || typeof body.html !== "string") {
         return NextResponse.json({ error: "html (string) is required for formatted mode" }, { status: 400 });
@@ -469,7 +473,7 @@ export async function createLetter(caller: ApiCaller, body: Record<string, unkno
     const prior = (await recentMailings(accountId)) + (opts.priorOffset ?? 0);
     let q;
     try {
-      q = quote({ pages, size, colour, duplex, channel: "api", priorMailings: prior });
+      q = quote({ pages, size, colour, duplex, channel: "api", priorMailings: prior, ...(pricing ? { pagesCents: pricing.totalCents } : {}) });
     } catch (e) {
       if (e instanceof PricingError) return NextResponse.json({ error: e.message }, { status: 400 });
       throw e;

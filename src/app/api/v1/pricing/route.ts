@@ -20,8 +20,10 @@ export async function GET(req: Request) {
       mailing_fee_list_cents: RATES.baseCents.api,
       envelope_cents: RATES.envelopeCents,
       page_cents: { black_and_white: RATES.pageCents.bw, colour: RATES.pageCents.colour },
+      page_minimum_cents: { black_and_white: RATES.pageCents.bw, colour: RATES.pageCents.colourMin },
+      page_maximum_cents: { black_and_white: RATES.pageCents.bwMax, colour: RATES.pageCents.colourMax },
       stamp_cents: RATES.stampCents,
-      note: "Postage is passed through at cost. Only the mailing fee is discounted by volume.",
+      note: "Postage is passed through at cost. Only the mailing fee is discounted by volume. Each sheet has a minimum; ink above it is itemised as an ink fee, measured from the PDF. page_cents.colour is the assumed price of a colour page when no file is given.",
     },
     volume_discount: {
       window_days: VOLUME.windowDays,
