@@ -58,8 +58,10 @@ const LIVE = "sl_live_" + "a".repeat(64);
 const TEST = "sl_test_" + "b".repeat(64);
 const addr = (name: string) => ({ name, line1: "1 Main St", city: "Toronto", province: "ON", postal_code: "M5V 1A1", country: "CA" });
 const draft = (extra: Record<string, unknown> = {}, to = "Recipient") => ({ from: addr("Sender"), to: addr(to), mode: "draft", letter: { body: "Hello there." }, ...extra });
-const post = (body: unknown, key = LIVE, headers: Record<string, string> = {}) =>
-  new Request("http://x/api/v1/letters", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, ...headers }, body: JSON.stringify(body) });
+const post = (body: unknown, key = LIVE, headers: Record<string, string> = {}) => {
+  const text = JSON.stringify(body); // real clients send a Content-Length; without one a request reserves 16 MB of the body budget
+  return new Request("http://x/api/v1/letters", { method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)), authorization: `Bearer ${key}`, ...headers }, body: text });
+};
 const get = (url: string, key = LIVE) => new Request(url, { headers: { authorization: `Bearer ${key}` } });
 const del = (key = LIVE) => new Request("http://x", { method: "DELETE", headers: { authorization: `Bearer ${key}` } });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -142,7 +144,8 @@ t("credit: concurrent letters never run unbilled usage past the credit limit, an
   assert.deepEqual(results.map((r) => r.status), Array(8).fill(200), await results[0].clone().text());
   const unbilled = Number((await q("select coalesce(sum(amount_cents),0)::int as s from sendletter_api_usage where voided_at is null and not billed"))[0].s);
   const billed = Number((await q("select coalesce(sum(amount_cents),0)::int as s from sendletter_api_usage where voided_at is null and billed"))[0].s);
-  assert.ok(unbilled <= 500, `${unbilled} unbilled against a 500 limit`);
+  const finalLimit = Number((await q("select credit_limit_cents from sendletter_accounts"))[0].credit_limit_cents);
+  assert.ok(unbilled <= finalLimit, `${unbilled} unbilled against a ${finalLimit} limit`); // the limit grows as charges succeed, so the bar is the limit it ended at
   assert.ok(billed > 0, "the card was charged along the way");
   const paid = Number((await q("select coalesce(sum(subtotal_cents),0)::int as s from sendletter_invoices where kind = 'threshold' and status = 'paid'"))[0].s);
   assert.equal(paid, billed, "every billed letter is on exactly one paid invoice");
